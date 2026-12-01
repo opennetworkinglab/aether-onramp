@@ -17,8 +17,8 @@ argument_specs:
         required: true
         description: >-
           Short human label included in task names and failure messages, e.g.
-          "srsRAN gNB" or "OAI gNB". Identifies which component triggered the
-          failure.
+          "O-CU/DU gNB", "srsRAN gNB" or "OAI gNB". Identifies which component
+          triggered the failure.
       preflight_min_cpus:
         type: int
         required: true
@@ -39,3 +39,32 @@ argument_specs:
         description: >-
           Kill switch. When false, the entire preflight block is skipped.
           Default-on so production deployments fail loudly by default.
+
+  docker_cpu_cleanup:
+    short_description: Remove the probe image pulled by the docker_cpu check.
+    description:
+      - >-
+        Counterpart to `docker_cpu`, meant to be included from a component's
+        stop/uninstall tasks. Removes `preflight_probe_image` from the
+        Docker image store, unless it is still referenced by a container on
+        the host (the image is shared by several components' preflights),
+        airgap mode is enabled without `airgapped.allow_purge`, or
+        `preflight_probe_image_purge` is false.
+    options:
+      preflight_label:
+        type: str
+        required: true
+        description: >-
+          Short human label included in task names and messages, e.g.
+          "O-CU/DU gNB", "srsRAN gNB" or "OAI gNB".
+      preflight_probe_image:
+        type: str
+        default: "ghcr.io/omec-project/pod-init:rel-1.3.2"
+        description: >-
+          Image to remove. Must match the value passed to `docker_cpu`.
+      preflight_probe_image_purge:
+        type: bool
+        default: true
+        description: >-
+          Set to false to keep the probe image on uninstall, e.g. when
+          `preflight_probe_image` points at an image you manage yourself.

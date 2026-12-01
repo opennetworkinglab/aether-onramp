@@ -11,16 +11,16 @@ From a role's `tasks/start.yml` (or equivalent), include the specific check
 you want and pass the role its inputs:
 
 ```yaml
-- name: Preflight | Docker CPU availability for srsRAN gNB
+- name: Preflight | Docker CPU availability for O-CU/DU gNB
   ansible.builtin.include_role:
     name: preflight
     tasks_from: docker_cpu
   vars:
-    preflight_label: "srsRAN gNB"
-    preflight_min_cpus: "{{ srsran.docker.preflight.min_cpus }}"
-    preflight_probe_image: "{{ srsran.docker.preflight.probe_image }}"
-    preflight_enabled: "{{ srsran.docker.preflight.enabled }}"
-  when: inventory_hostname in groups['srsran_nodes']
+    preflight_label: "O-CU/DU gNB"
+    preflight_min_cpus: "{{ ocudu.docker.preflight.min_cpus }}"
+    preflight_probe_image: "{{ ocudu.docker.preflight.probe_image }}"
+    preflight_enabled: "{{ ocudu.docker.preflight.enabled }}"
+  when: inventory_hostname in groups['ocudu_nodes']
 ```
 
 Inputs are validated against `meta/argument_specs.yml` at include time, so a
@@ -32,6 +32,34 @@ producing a confusing template error later.
 | `tasks_from:` | What it checks |
 |---|---|
 | `docker_cpu` | Docker can see at least `preflight_min_cpus` CPUs (catches systemd cgroup CPU starvation). |
+| `docker_cpu_cleanup` | Not a check: removes the probe image that `docker_cpu` pulled. Include it from stop/uninstall tasks (see below). |
+
+## Cleaning up the probe image
+
+`docker_cpu` pulls `preflight_probe_image` implicitly through `docker run`.
+To remove it on uninstall, include `docker_cpu_cleanup` from the component's
+`tasks/stop.yml` with the same image:
+
+```yaml
+- name: Preflight | Remove Docker CPU probe image for O-CU/DU gNB
+  ansible.builtin.include_role:
+    name: preflight
+    tasks_from: docker_cpu_cleanup
+  vars:
+    preflight_label: "O-CU/DU gNB"
+    preflight_probe_image: "{{ ocudu.docker.preflight.probe_image }}"
+    preflight_probe_image_purge: "{{ ocudu.docker.preflight.purge_probe_image | default(true) }}"
+  when: inventory_hostname in groups['ocudu_nodes']
+```
+
+The image is kept when:
+
+- `preflight_probe_image_purge` is false (use this when the probe image points
+  at an image you manage yourself);
+- airgap mode is enabled and `airgapped.allow_purge` is not set, since the
+  airgap bundle ships the image and the next preflight needs it offline;
+- any container on the host, running or stopped, still references it. The
+  same image is shared by several components' preflights.
 
 ## Adding a new check
 

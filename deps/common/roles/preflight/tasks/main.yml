@@ -6,7 +6,7 @@
 #       name: preflight
 #       tasks_from: docker_cpu
 #     vars:
-#       preflight_label: "srsRAN gNB"
+#       preflight_label: "O-CU/DU gNB"
 #       preflight_min_cpus: 4
 #
 # Importing the role without a `tasks_from:` is intentionally a no-op rather

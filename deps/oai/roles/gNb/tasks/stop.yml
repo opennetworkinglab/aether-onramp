@@ -40,3 +40,13 @@
     - inventory_hostname in groups['oai_nodes']
     - not (airgapped.enabled | default(false) | bool) or (airgapped.allow_purge | default(false) | bool)
   become: true
+
+- name: Preflight | Remove Docker CPU probe image for OAI gNB
+  ansible.builtin.include_role:
+    name: preflight
+    tasks_from: docker_cpu_cleanup
+  vars:
+    preflight_label: "OAI gNB"
+    preflight_probe_image: "{{ oai.docker.preflight.probe_image }}"
+    preflight_probe_image_purge: "{{ oai.docker.preflight.purge_probe_image | default(true) }}"
+  when: inventory_hostname in groups['oai_nodes']
