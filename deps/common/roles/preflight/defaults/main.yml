@@ -4,8 +4,8 @@
 # calling role's `defaults/main.yml` (e.g. `<role>.docker.preflight.*`).
 
 # Short human label included in task names and failure messages, e.g.
-# "srsRAN gNB" or "OAI gNB". Callers should always set this so the message
-# clearly identifies which component triggered the failure.
+# "O-CU/DU gNB", "srsRAN gNB" or "OAI gNB". Callers should always set this so
+# the message clearly identifies which component triggered the failure.
 preflight_label: "preflight"
 
 # Required minimum CPU count visible inside a Docker container on the target
@@ -17,6 +17,12 @@ preflight_min_cpus: 4
 # packages this dependency automatically. Override only if you want to point
 # at an image already present on the host.
 preflight_probe_image: "ghcr.io/omec-project/pod-init:rel-1.3.2"
+
+# Whether the `docker_cpu_cleanup` entry point removes the probe image on
+# uninstall. Set to false when `preflight_probe_image` points at an image you
+# manage yourself. Removal is also skipped while any container still uses the
+# image, and in airgap mode unless `airgapped.allow_purge` is set.
+preflight_probe_image_purge: true
 
 # Kill switch. Setting this to false skips the entire preflight block, which
 # is useful in dev/test environments where the threshold is intentionally

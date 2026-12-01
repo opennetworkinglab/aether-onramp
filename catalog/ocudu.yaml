@@ -71,6 +71,9 @@ schema:
             probe_image:
               type: string
               description: Helper image used to probe CPU availability inside Docker
+            purge_probe_image:
+              type: boolean
+              description: Remove the probe image on uninstall (skipped while in use or in airgap mode)
         network:
           type: object
           properties:
@@ -130,6 +133,7 @@ defaults:
       enabled: true
       min_cpus: 4
       probe_image: ghcr.io/omec-project/pod-init:rel-1.3.2
+      purge_probe_image: true
     network:
       name: host
   simulation: true

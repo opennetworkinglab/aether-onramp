@@ -1,0 +1,71 @@
+---
+# Counterpart to `docker_cpu`: removes the probe image that check pulled
+# implicitly via `docker run`. Intended to be included from a component's
+# `tasks/stop.yml` so uninstall leaves the host as it was found.
+#
+# Safety rules (any one of them skips the removal):
+#   - `preflight_probe_image_purge` is false (e.g. the probe image was
+#     overridden to point at an image the operator manages themselves).
+#   - Airgap mode is on and `airgapped.allow_purge` is not set, since the
+#     airgap bundle ships the probe image and a later preflight would
+#     fail without network access.
+#   - Some container on the host (running or stopped) still references the
+#     image. The probe image is shared by several components (srsRAN, OAI,
+#     OCUDU and N3IWF preflights), so another workload may be using it.
+#
+# Inputs are validated by meta/argument_specs.yml.
+
+- name: "Preflight cleanup ({{ preflight_label }}) | Remove Docker CPU probe image"
+  when: preflight_probe_image_purge | bool
+  block:
+
+    - name: "Preflight cleanup ({{ preflight_label }}) | Notice | preserve probe image in airgap mode"
+      ansible.builtin.debug:
+        msg: |
+          Skipping image purge of '{{ preflight_probe_image }}' to preserve
+          the airgap install cache. The {{ preflight_label }} preflight needs
+          it on the next start. Re-run with `-e airgapped.allow_purge=true`
+          to remove the image as well.
+      when:
+        - airgapped.enabled | default(false) | bool
+        - not (airgapped.allow_purge | default(false) | bool)
+
+    - name: "Preflight cleanup ({{ preflight_label }}) | Remove probe image if unused"
+      when: not (airgapped.enabled | default(false) | bool) or (airgapped.allow_purge | default(false) | bool)
+      block:
+
+        - name: "Preflight cleanup ({{ preflight_label }}) | Find containers still using the probe image"
+          ansible.builtin.command:
+            argv:
+              - docker
+              - ps
+              - --all
+              - --quiet
+              - --filter
+              - "ancestor={{ preflight_probe_image }}"
+          register: _preflight_probe_users
+          changed_when: false
+          failed_when: false
+          become: true
+
+        - name: "Preflight cleanup ({{ preflight_label }}) | Notice | probe image still in use"
+          ansible.builtin.debug:
+            msg: |
+              Keeping '{{ preflight_probe_image }}': it is still referenced by
+              {{ _preflight_probe_users.stdout_lines | length }} container(s)
+              on this host.
+          when:
+            - _preflight_probe_users.rc == 0
+            - _preflight_probe_users.stdout_lines | length > 0
+
+        # No `force_absent`: if a container starts using the image between the
+        # check above and this task, Docker refuses the removal instead of
+        # untagging an image that is in use.
+        - name: "Preflight cleanup ({{ preflight_label }}) | Remove probe image"
+          community.docker.docker_image:
+            name: "{{ preflight_probe_image }}"
+            state: absent
+          when:
+            - _preflight_probe_users.rc == 0
+            - _preflight_probe_users.stdout_lines | length == 0
+          become: true

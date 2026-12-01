@@ -40,3 +40,13 @@
     - inventory_hostname in groups['srsran_nodes']
     - not (airgapped.enabled | default(false) | bool) or (airgapped.allow_purge | default(false) | bool)
   become: true
+
+- name: Preflight | Remove Docker CPU probe image for srsRAN gNB
+  ansible.builtin.include_role:
+    name: preflight
+    tasks_from: docker_cpu_cleanup
+  vars:
+    preflight_label: "srsRAN gNB"
+    preflight_probe_image: "{{ srsran.docker.preflight.probe_image }}"
+    preflight_probe_image_purge: "{{ srsran.docker.preflight.purge_probe_image | default(true) }}"
+  when: inventory_hostname in groups['srsran_nodes']

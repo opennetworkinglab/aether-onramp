@@ -4,7 +4,8 @@ This directory contains GitHub Actions workflows for the Aether OnRamp project.
 
 ## Quickstart Workflow
 
-The `quickstart.yml` workflow replicates the functionality of the Jenkins groovy workflow found at [opennetworkinglab/aether-jenkins](https://github.com/opennetworkinglab/aether-jenkins/blob/master/quickstart.groovy).
+The `quickstart.yml` workflow runs an end-to-end OnRamp quickstart
+deployment (Kubernetes, 5GC core and gNBsim) on a GitHub-hosted runner.
 
 The quickstart-family workflows currently keep their own workflow files
 and share repeated shell logic through helper scripts under
