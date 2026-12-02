@@ -155,7 +155,9 @@ schema:
                 type: string
                 description: >-
                   DNN that ue_ip_pool serves; the UPF picks a pool by the Network
-                  Instance the SMF sends, which is the session's DNN. Defaults to 'internet'
+                  Instance the SMF sends, which is the session's DNN. A Network
+                  Identifier of at most 62 characters, optionally followed by an
+                  Operator Identifier (TS 23.003 clause 9.1.1). Defaults to 'internet'
               mode:
                 type: string
                 description: Datapath for this UPF; defaults to core.upf.mode

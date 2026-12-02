@@ -220,8 +220,38 @@ def test_pool_dnn_defaults_to_internet_and_can_be_set():
 
 
 def test_pool_dnn_must_be_a_dnn():
-    for bad in ("", "bad dnn", "-iot", "iot.", "a" * 101, 5, None):
+    for bad in ("", "bad dnn", "-iot", "iot-", "iot.", ".iot", "iot..x", "a" * 101, 5, None):
         fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "is not a DNN")
+
+
+def _dnn_resolves(dnn):
+    return resolve({"upf": {"instances": {"default": {"dnn": dnn}}}})["instances"]["default"]["dnn"] == dnn
+
+
+def test_pool_dnn_label_is_at_most_63_characters():
+    # RFC 1035 label bound, checked even where the Network Identifier bound is not reached
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 64}}}}, "core.upf.instances.default.dnn", "at most 63 characters")
+    fails({"upf": {"instances": {"default": {"dnn": "a." + "b" * 64}}}}, "core.upf.instances.default.dnn", "at most 63 characters")
+
+
+def test_pool_dnn_network_identifier_is_at_most_63_octets():
+    # TS 23.003 clause 9.1.1: n characters encode to n + 1 octets
+    assert _dnn_resolves("a" * 62)
+    assert _dnn_resolves("a" * 30 + "." + "b" * 31)
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 63}}}}, "core.upf.instances.default.dnn", "encodes to 64 octets, more than 63")
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 31 + "." + "b" * 31}}}}, "core.upf.instances.default.dnn", "encodes to 64 octets")
+    # the Operator Identifier does not count toward the Network Identifier
+    assert _dnn_resolves("a" * 62 + ".mnc001.mcc001.gprs")
+    assert _dnn_resolves("a" * 62 + ".nid000007ed9d5.mnc012.mcc345.gprs")
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 63 + ".mnc001.mcc001.gprs"}}}}, "core.upf.instances.default.dnn", "more than 63")
+
+
+def test_pool_dnn_network_identifier_reserved_forms():
+    # TS 23.003 clause 9.1.1
+    for bad in ("rac1", "LAC.example", "sgsn", "rnc-iot", "rac.mnc001.mcc001.gprs"):
+        fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "must not start with")
+    for bad in ("gprs", "iot.gprs", "iot.mnc01.mcc001.gprs", "iot.mnc001.mcc001.gprs.gprs"):
+        fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "must not end in '.gprs'")
 
 
 def test_instance_name_rules():

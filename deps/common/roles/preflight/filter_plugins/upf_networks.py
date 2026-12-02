@@ -56,8 +56,17 @@ _BUILTIN_UE_POOL = "192.168.100.0/24"
 # The DNN a UPF's ue_ip_pool belongs to. The UPF keeps one pool per DNN and picks
 # it by the Network Instance the SMF sends, which SD-Core sets to the session's DNN.
 _DEFAULT_DNN = "internet"
-# DNN labels (TS 23.003 clause 9.1): letters, digits and '-', separated by dots
-_DNN = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")
+# A DNN follows the APN rules (TS 23.003 clauses 9.1, 9.1.1 and 9A): dot-separated
+# labels of letters, digits and '-', each starting and ending with a letter or digit
+# and at most 63 characters (RFC 1035). Encoding prefixes every label with a length
+# octet, so a name of n characters encodes to n + 1 octets and the Network
+# Identifier, bound to 63 octets, has at most 62 characters. The optional Operator
+# Identifier ("[nid<NID>.]mnc<MNC>.mcc<MCC>.gprs") adds at most 35, which keeps the
+# whole DNN within its 100-octet bound.
+_DNN = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+_DNN_OI = re.compile(r"\.(nid[0-9a-f]{11}\.)?mnc[0-9]{3}\.mcc[0-9]{3}\.gprs$", re.IGNORECASE)
+_DNN_NI_MAX_OCTETS = 63
+_DNN_NI_RESERVED_PREFIXES = ("rac", "lac", "sgsn", "rnc")
 # Host index of a UPF's address within its network when not configured. The
 # host itself takes the first address when it is the gateway.
 _UPF_HOST_INDEX = 3
@@ -90,6 +99,25 @@ def _cidr(value, path, min_prefix=8, max_prefix=30):
     if not min_prefix <= net.prefixlen <= max_prefix:
         _err(path, "%s: prefix length must be between /%d and /%d" % (value, min_prefix, max_prefix))
     return net
+
+
+def _dnn(value, path):
+    """A DNN: an APN Network Identifier, optionally followed by an Operator Identifier."""
+    if not isinstance(value, str) or not _DNN.match(value):
+        _err(path, "%r is not a DNN: labels of letters, digits and '-', separated by dots, "
+                   "each starting and ending with a letter or digit and at most 63 characters" % (value,))
+    oi = _DNN_OI.search(value)
+    ni = value[:oi.start()] if oi else value
+    if len(ni) + 1 > _DNN_NI_MAX_OCTETS:
+        _err(path, "%r is not a DNN: its Network Identifier %r encodes to %d octets, more than %d"
+                   % (value, ni, len(ni) + 1, _DNN_NI_MAX_OCTETS))
+    if ni.lower().startswith(_DNN_NI_RESERVED_PREFIXES):
+        _err(path, "%r is not a DNN: its Network Identifier must not start with %s"
+                   % (value, ", ".join("'%s'" % p for p in _DNN_NI_RESERVED_PREFIXES)))
+    if ni.lower().rsplit(".", 1)[-1] == "gprs":
+        _err(path, "%r is not a DNN: its Network Identifier must not end in '.gprs'; "
+                   "an Operator Identifier has the form [nid<NID>.]mnc<MNC>.mcc<MCC>.gprs" % (value,))
+    return value
 
 
 def _address_in(value, net, path):
@@ -363,9 +391,7 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
             if pool.overlaps(other_pool):
                 _err(path + ".ue_ip_pool", "%s overlaps %s used by '%s'" % (pool, other_pool, other))
         pools[inst_name] = pool
-        dnn = raw.get("dnn", _DEFAULT_DNN)
-        if not isinstance(dnn, str) or len(dnn) > 100 or not _DNN.match(dnn):
-            _err(path + ".dnn", "%r is not a DNN: labels of letters, digits and '-', separated by dots, at most 100 characters" % (dnn,))
+        dnn = _dnn(raw.get("dnn", _DEFAULT_DNN), path + ".dnn")
 
         resolved = {"name": inst_name, "builtin": inst_name == _BUILTIN, "mode": mode, "ue_ip_pool": str(pool), "dnn": dnn}
         for role, side in sides.items():

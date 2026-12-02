@@ -96,7 +96,10 @@ for `default`, which uses `192.168.100.0/24`), `dnn` (the DNN that pool
 serves, defaulting to `internet`) and `mode` (defaults to `core.upf.mode`).
 The UPF is configured with `ue_ip_pools`, one pool per DNN, and picks the pool
 by the Network Instance the SMF sends, which is the session's DNN, so set `dnn`
-when an instance serves a slice on another DNN. `default` is the built-in UPF
+when an instance serves a slice on another DNN. A `dnn` follows TS 23.003
+clause 9.1.1: a Network Identifier of at most 62 characters (63 octets once
+encoded), optionally followed by an Operator Identifier
+`[nid<NID>.]mnc<MNC>.mcc<MCC>.gprs`. `default` is the built-in UPF
 deployed with the core and always exists. Every other instance is deployed by
 `make 5gc-upf-install` as
 its own `bess-upf` release in namespace `aether-upf-<name>`, together with a
