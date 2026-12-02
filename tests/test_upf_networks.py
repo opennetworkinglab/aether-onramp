@@ -262,9 +262,13 @@ def test_ims_dnn_and_pool_are_not_configured_twice():
     assert resolve({"ims": ims})["instances"]["default"]["dnn"] == "internet"
     # 'ims' is an ordinary DNN without the IMS profile
     assert resolve({"upf": {"instances": {"default": {"dnn": "ims"}}}})["instances"]["default"]["dnn"] == "ims"
-    for dnn in ("ims", "IMS"):
+    # the UPF keys pools by the case-folded Network Identifier, so these all name 'ims'
+    for dnn in ("ims", "IMS", "ims.mnc001.mcc001.gprs", "Ims.MNC001.MCC001.GPRS", "ims.nid000007ed9d5.mnc012.mcc345.gprs"):
         fails({"ims": ims, "upf": {"instances": {"default": {"dnn": dnn}}}},
-              "core.upf.instances.default.dnn", "is the DNN IMS serves")
+              "core.upf.instances.default.dnn", "names the DNN 'ims' that IMS serves")
+    # a DNN whose Network Identifier merely starts with 'ims' is another DNN
+    for dnn in ("ims2", "ims.example", "imsx.mnc001.mcc001.gprs"):
+        assert resolve({"ims": ims, "upf": {"instances": {"default": {"dnn": dnn}}}})["instances"]["default"]["dnn"] == dnn
     # an additional UPF's pool is its own; only the built-in UPF carries the IMS pool
     edge = {"access": {"ip": "192.168.252.6"}, "core": {"ip": "192.168.250.6"}, "ue_ip_pool": "192.168.101.0/24", "dnn": "ims"}
     assert resolve({"ims": ims, "upf": {"instances": {"edge": edge}}})["instances"]["edge"]["dnn"] == "ims"

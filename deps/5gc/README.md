@@ -103,8 +103,9 @@ encoded), optionally followed by an Operator Identifier
 get the `default` instance's `dnn`, so a UE must request that DNN; the bundled
 gNBsim, UERANSIM, srsRAN and O-CUDU UE configurations request `internet`. With
 the IMS profile (`core.ims.ue_ip_pool_ims` set), the built-in UPF also serves
-the `ims` DNN from that pool, so its own `dnn` must not be `ims` (in any letter
-case) and no `ue_ip_pool` may overlap the IMS pool.
+the `ims` DNN from that pool, so its own `dnn` must not name `ims` in any letter
+case or with an Operator Identifier (`ims.mnc001.mcc001.gprs`), which the UPF
+treats as the same DNN, and no `ue_ip_pool` may overlap the IMS pool.
 `default` is the built-in UPF
 deployed with the core and always exists. Every other instance is deployed by
 `make 5gc-upf-install` as

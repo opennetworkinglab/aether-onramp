@@ -104,13 +104,25 @@ def _cidr(value, path, min_prefix=8, max_prefix=30):
     return net
 
 
+def _dnn_network_identifier(dnn):
+    """The Network Identifier of a valid DNN: the DNN without its Operator Identifier."""
+    oi = _DNN_OI.search(dnn)
+    return dnn[:oi.start()] if oi else dnn
+
+
+def _dnn_key(dnn):
+    """What a DNN denotes, as the UPF keys its pools (normalizeDNN): the Network
+    Identifier, case-folded, since the case of a DNN's letters is not significant
+    and its Operator Identifier is optional (TS 23.003 clause 9.1)."""
+    return _dnn_network_identifier(dnn).lower()
+
+
 def _dnn(value, path):
     """A DNN: an APN Network Identifier, optionally followed by an Operator Identifier."""
     if not isinstance(value, str) or not _DNN.fullmatch(value):
         _err(path, "%r is not a DNN: labels of letters, digits and '-', separated by dots, "
                    "each starting and ending with a letter or digit and at most 63 characters" % (value,))
-    oi = _DNN_OI.search(value)
-    ni = value[:oi.start()] if oi else value
+    ni = _dnn_network_identifier(value)
     if len(ni) + 1 > _DNN_NI_MAX_OCTETS:
         _err(path, "%r is not a DNN: its Network Identifier %r encodes to %d octets, more than %d"
                    % (value, ni, len(ni) + 1, _DNN_NI_MAX_OCTETS))
@@ -434,13 +446,14 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
 
     # With IMS the built-in UPF serves the 'ims' DNN from core.ims.ue_ip_pool_ims
     # next to its own pool, so that DNN and pool must not be configured twice.
-    # The case of a DNN's letters is not significant (TS 23.003 clause 9.1).
+    # A DNN with another letter case or with an Operator Identifier is the same
+    # DNN, and the UPF refuses two pools for it.
     ims = _dict(core.get("ims"), "core.ims")
     if ims.get("ue_ip_pool_ims") is not None:
         ims_pool = _cidr(ims["ue_ip_pool_ims"], "core.ims.ue_ip_pool_ims")
-        if instances[_BUILTIN]["dnn"].lower() == _IMS_DNN:
-            _err("core.upf.instances.%s.dnn" % _BUILTIN, "%r is the DNN IMS serves from core.ims.ue_ip_pool_ims; "
-                 "give the built-in UPF's own pool another DNN" % (instances[_BUILTIN]["dnn"],))
+        if _dnn_key(instances[_BUILTIN]["dnn"]) == _IMS_DNN:
+            _err("core.upf.instances.%s.dnn" % _BUILTIN, "%r names the DNN '%s' that IMS serves from core.ims.ue_ip_pool_ims; "
+                 "give the built-in UPF's own pool another DNN" % (instances[_BUILTIN]["dnn"], _IMS_DNN))
         for other, other_pool in sorted(pools.items()):
             if ims_pool.overlaps(other_pool):
                 _err("core.ims.ue_ip_pool_ims", "%s overlaps %s used by '%s'" % (ims_pool, other_pool, other))
