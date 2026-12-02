@@ -37,7 +37,7 @@ _IFNAMSIZ = 15
 _NETWORK_KEYS = {"iface", "vlan", "subnet", "gateway", "attach", "resource_name", "ran_subnet"}
 # set only by _translate_retired: the host-gateway address an older install used
 _PRIVATE_NETWORK_KEYS = {"_gateway_address"}
-_INSTANCE_KEYS = {"access", "core", "ue_ip_pool", "mode"}
+_INSTANCE_KEYS = {"access", "core", "ue_ip_pool", "dnn", "mode"}
 _SIDE_KEYS = {"network", "ip"}
 
 _ATTACH = ("macvlan", "host-device")
@@ -53,6 +53,11 @@ _NETWORK_DEFAULTS = {
 # deployed as its own bess-upf release, and it always exists.
 _BUILTIN = "default"
 _BUILTIN_UE_POOL = "192.168.100.0/24"
+# The DNN a UPF's ue_ip_pool belongs to. The UPF keeps one pool per DNN and picks
+# it by the Network Instance the SMF sends, which SD-Core sets to the session's DNN.
+_DEFAULT_DNN = "internet"
+# DNN labels (TS 23.003 clause 9.1): letters, digits and '-', separated by dots
+_DNN = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")
 # Host index of a UPF's address within its network when not configured. The
 # host itself takes the first address when it is the gateway.
 _UPF_HOST_INDEX = 3
@@ -358,8 +363,11 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
             if pool.overlaps(other_pool):
                 _err(path + ".ue_ip_pool", "%s overlaps %s used by '%s'" % (pool, other_pool, other))
         pools[inst_name] = pool
+        dnn = raw.get("dnn", _DEFAULT_DNN)
+        if not isinstance(dnn, str) or len(dnn) > 100 or not _DNN.match(dnn):
+            _err(path + ".dnn", "%r is not a DNN: labels of letters, digits and '-', separated by dots, at most 100 characters" % (dnn,))
 
-        resolved = {"name": inst_name, "builtin": inst_name == _BUILTIN, "mode": mode, "ue_ip_pool": str(pool)}
+        resolved = {"name": inst_name, "builtin": inst_name == _BUILTIN, "mode": mode, "ue_ip_pool": str(pool), "dnn": dnn}
         for role, side in sides.items():
             net = networks[side["network"]]
             subnet = ipaddress.IPv4Network(net["subnet"])

@@ -210,6 +210,20 @@ def test_additional_upf_requires_pool_and_unique_addresses():
     fails({"upf": {"instances": {"edge": {"access": {"ip": "192.168.252.6"}, "core": {"ip": "192.168.250.6"}, "ue_ip_pool": "192.168.100.0/25"}}}}, "ue_ip_pool", "overlaps 192.168.100.0/24 used by 'default'")
 
 
+def test_pool_dnn_defaults_to_internet_and_can_be_set():
+    edge = {"access": {"ip": "192.168.252.6"}, "core": {"ip": "192.168.250.6"}, "ue_ip_pool": "192.168.101.0/24"}
+    r = resolve({"upf": {"instances": {"edge": edge}}})
+    assert r["instances"]["default"]["dnn"] == "internet"
+    assert r["instances"]["edge"]["dnn"] == "internet"
+    r = resolve({"upf": {"instances": {"edge": dict(edge, dnn="iot.mnc001.mcc001.gprs")}}})
+    assert r["instances"]["edge"]["dnn"] == "iot.mnc001.mcc001.gprs"
+
+
+def test_pool_dnn_must_be_a_dnn():
+    for bad in ("", "bad dnn", "-iot", "iot.", "a" * 101, 5, None):
+        fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "is not a DNN")
+
+
 def test_instance_name_rules():
     fails({"upf": {"instances": {"Edge_1": {"ue_ip_pool": "10.9.0.0/24"}}}}, "core.upf.instances.Edge_1: instance names become Kubernetes namespaces")
 

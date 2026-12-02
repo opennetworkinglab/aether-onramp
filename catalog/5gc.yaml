@@ -151,6 +151,11 @@ schema:
               ue_ip_pool:
                 type: string
                 description: UE address pool in CIDR notation; defaults to 192.168.100.0/24 for 'default', required otherwise
+              dnn:
+                type: string
+                description: >-
+                  DNN that ue_ip_pool serves; the UPF picks a pool by the Network
+                  Instance the SMF sends, which is the session's DNN. Defaults to 'internet'
               mode:
                 type: string
                 description: Datapath for this UPF; defaults to core.upf.mode
@@ -175,7 +180,7 @@ defaults:
   helm:
     local_charts: false
     chart_ref: oci://ghcr.io/omec-project/sd-core
-    chart_version: 6.1.4
+    chart_version: 6.1.5
   upf:
     mode: af_packet
     instances:
