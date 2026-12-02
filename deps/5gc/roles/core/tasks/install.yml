@@ -315,7 +315,7 @@
       operator:
         watchNamespace: aether-5gc
       registry:
-        pullPolicy: "{{ 'IfNotPresent' if (airgapped.enabled | default(false) | bool) else 'Always' }}"
+        pullPolicy: IfNotPresent
     wait: true
     wait_timeout: "5m0s"
   when:
@@ -414,9 +414,9 @@
     chart_version: >-
       {{ omit if (core_strimzi_use_local | bool)
          else core.get('kafka', {}).get('operator', {}).get('helm', {}).get('chart_version') | default(omit, true) }}
-    values: >-
-      {{ {'image': {'imagePullPolicy': 'IfNotPresent'}} if (airgapped.enabled | default(false) | bool)
-         else {} }}
+    values:
+      image:
+        imagePullPolicy: IfNotPresent
     # No watchNamespaces: the operator watches its release namespace
     # (aether-5gc) by default. Listing that same namespace explicitly makes
     # the chart render every RoleBinding twice, and the install fails with
