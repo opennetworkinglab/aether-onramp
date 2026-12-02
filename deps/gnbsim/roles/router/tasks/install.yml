@@ -357,7 +357,7 @@
   failed_when: false
   when:
     - inventory_hostname in groups['gnbsim_nodes']
-    - (data_iface_network_filename | default('') | trim) is match('.*\\.network$')
+    - (data_iface_network_filename | default('') | trim) is match('.*[.]network$')
   become: true
 
 - name: set {{ gnbsim.router.data_iface }}'s systemd-networkd file path
@@ -374,7 +374,7 @@
       }}
   when:
     - inventory_hostname in groups['gnbsim_nodes']
-    - (data_iface_network_filename | default('') | trim) is match('.*\\.network$')
+    - (data_iface_network_filename | default('') | trim) is match('.*[.]network$')
 
 - name: read {{ gnbsim.router.data_iface }}'s systemd-networkd file
   slurp:
@@ -390,9 +390,9 @@
     data_iface_networkd_managed: >-
       {{
         systemd_networkd_active
-        and (data_iface_network_filename | default('') | trim) is match('.*\.network$')
+        and (data_iface_network_filename | default('') | trim) is match('.*[.]network$')
         and (
-          (data_iface_network_filename | default('') | trim) is match('(?:[0-9]+-)?' ~ (gnbsim.router.data_iface | regex_escape) ~ '\.network$')
+          (data_iface_network_filename | default('') | trim) is match('(?:[0-9]+-)?' ~ (gnbsim.router.data_iface | regex_escape) ~ '[.]network$')
           or (
             (((data_iface_network_file_content | default({})).content | default('')) | b64decode)
             is regex('(?ms)^\[Match\][^[]*^Name\s*=\s*' ~ (gnbsim.router.data_iface | regex_escape) ~ '\s*$')

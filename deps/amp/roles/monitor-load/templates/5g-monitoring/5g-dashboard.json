@@ -248,11 +248,11 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "nf_status{nfType=\"GNB\"}",
+          "expr": "max by (id, ip) (gnb_session_profile{state=\"Connected\"})",
           "hide": false,
           "instant": true,
           "interval": "",
-          "legendFormat": "{{ Nfname }}",
+          "legendFormat": "{{ id }} ({{ ip }})",
           "refId": "A"
         }
       ],

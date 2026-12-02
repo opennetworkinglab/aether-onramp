@@ -383,7 +383,7 @@ omec-sub-provision:
                 - "msisdn-9000000100"
               ip-domain-name: "pool1"
               ip-domains:
-                - dnn: internet
+                - dnn: {{ upf.dnn | default('internet') | to_json }}  # DNN the UPF's ue_ip_pools entry serves
                   dns-primary: "8.8.8.8"        # Value is sent to UE
                   mtu: 1456                     # Value is sent to UE when PDU Session Established
                   ue-ip-pool: {{ upf.ue_ip_pool }}  # IP address pool for subscribers
@@ -496,8 +496,10 @@ omec-user-plane:
           cpiface:
             hostname: "upf"
             #http_port: "8080"
-            enable_ue_ip_alloc: true    # If true, UPF allocates address from following pool
-            ue_ip_pool: {{ upf.ue_ip_pool }} # IP pool used UEs if enable_ue_ip_alloc=true
+            enable_ue_ip_alloc: true    # If true, UPF allocates addresses from the pool of the session's DNN
+            ue_ip_pools:                # One pool per DNN, used if enable_ue_ip_alloc=true
+              - dnn: {{ upf.dnn | default('internet') | to_json }}
+                pool: {{ upf.ue_ip_pool | to_json }}
           slice_rate_limit_config:       # Slice-level rate limiting
             # Uplink
             n6_bps: 10000000000          # 10Gbps

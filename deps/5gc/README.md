@@ -92,9 +92,23 @@ A network has these fields (all optional):
 
 A UPF instance has `access` and `core` (each `{network, ip}`, defaulting to the
 network of the same name and its third address), `ue_ip_pool` (required except
-for `default`, which uses `192.168.100.0/24`) and `mode` (defaults to
-`core.upf.mode`). `default` is the built-in UPF deployed with the core and
-always exists. Every other instance is deployed by `make 5gc-upf-install` as
+for `default`, which uses `192.168.100.0/24`), `dnn` (the DNN that pool
+serves, defaulting to `internet`) and `mode` (defaults to `core.upf.mode`).
+The UPF is configured with `ue_ip_pools`, one pool per DNN, and picks the pool
+by the Network Instance the SMF sends, which is the session's DNN, so set `dnn`
+when an instance serves a slice on another DNN. A `dnn` follows TS 23.003
+clause 9.1.1: a Network Identifier of at most 62 characters (63 octets once
+encoded), optionally followed by an Operator Identifier
+`[nid<NID>.]mnc<MNC>.mcc<MCC>.gprs`. The subscribers provisioned with the core
+get the `default` instance's `dnn`, so a UE must request that DNN; the bundled
+gNBsim, UERANSIM, srsRAN and O-CUDU UE configurations request `internet`. With
+the IMS profile (`core.ims.ue_ip_pool_ims` set), the built-in UPF also serves
+the `ims` DNN from that pool, so its own `dnn` must not name `ims` in any letter
+case or with an Operator Identifier (`ims.mnc001.mcc001.gprs`), which the UPF
+treats as the same DNN, and no `ue_ip_pool` may overlap the IMS pool.
+`default` is the built-in UPF
+deployed with the core and always exists. Every other instance is deployed by
+`make 5gc-upf-install` as
 its own `bess-upf` release in namespace `aether-upf-<name>`, together with a
 unit (`aether-upf-<name>-routes.service`) carrying its UE pool route and NAT.
 `make aether-add-upfs` first runs `5gc-router-install`, which builds any

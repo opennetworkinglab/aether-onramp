@@ -30,14 +30,14 @@ from ansible.errors import AnsibleFilterError
 # is bound by IFNAMSIZ (16 including the terminator). An instance name becomes
 # part of a Kubernetes namespace (`aether-upf-<name>`), so with that 11-byte
 # prefix it must fit a 63-character DNS label.
-_NETWORK_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,14}$")
-_INSTANCE_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$")
+_NETWORK_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,14}")
+_INSTANCE_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?")
 _IFNAMSIZ = 15
 
 _NETWORK_KEYS = {"iface", "vlan", "subnet", "gateway", "attach", "resource_name", "ran_subnet"}
 # set only by _translate_retired: the host-gateway address an older install used
 _PRIVATE_NETWORK_KEYS = {"_gateway_address"}
-_INSTANCE_KEYS = {"access", "core", "ue_ip_pool", "mode"}
+_INSTANCE_KEYS = {"access", "core", "ue_ip_pool", "dnn", "mode"}
 _SIDE_KEYS = {"network", "ip"}
 
 _ATTACH = ("macvlan", "host-device")
@@ -53,6 +53,23 @@ _NETWORK_DEFAULTS = {
 # deployed as its own bess-upf release, and it always exists.
 _BUILTIN = "default"
 _BUILTIN_UE_POOL = "192.168.100.0/24"
+# The DNN a UPF's ue_ip_pool belongs to. The UPF keeps one pool per DNN and picks
+# it by the Network Instance the SMF sends, which SD-Core sets to the session's DNN.
+_DEFAULT_DNN = "internet"
+# A DNN follows the APN rules (TS 23.003 clauses 9.1, 9.1.1 and 9A): dot-separated
+# labels of letters, digits and '-', each starting and ending with a letter or digit
+# and at most 63 characters (RFC 1035). Encoding prefixes every label with a length
+# octet, so a name of n characters encodes to n + 1 octets and the Network
+# Identifier, bound to 63 octets, has at most 62 characters. The optional Operator
+# Identifier ("[nid<NID>.]mnc<MNC>.mcc<MCC>.gprs") adds at most 35, which keeps the
+# whole DNN within its 100-octet bound.
+_DNN = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
+_DNN_OI = re.compile(r"\.(nid[0-9a-f]{11}\.)?mnc[0-9]{3}\.mcc[0-9]{3}\.gprs\Z", re.IGNORECASE)
+_DNN_NI_MAX_OCTETS = 63
+_DNN_NI_RESERVED_PREFIXES = ("rac", "lac", "sgsn", "rnc")
+# The IMS profile (core.ims.ue_ip_pool_ims, rendered by sdcore-5g-values-ims.yaml)
+# gives the built-in UPF a second pool and subscriber IP domain for this DNN.
+_IMS_DNN = "ims"
 # Host index of a UPF's address within its network when not configured. The
 # host itself takes the first address when it is the gateway.
 _UPF_HOST_INDEX = 3
@@ -87,6 +104,37 @@ def _cidr(value, path, min_prefix=8, max_prefix=30):
     return net
 
 
+def _dnn_network_identifier(dnn):
+    """The Network Identifier of a valid DNN: the DNN without its Operator Identifier."""
+    oi = _DNN_OI.search(dnn)
+    return dnn[:oi.start()] if oi else dnn
+
+
+def _dnn_key(dnn):
+    """What a DNN denotes, as the UPF keys its pools (normalizeDNN): the Network
+    Identifier, case-folded, since the case of a DNN's letters is not significant
+    and its Operator Identifier is optional (TS 23.003 clause 9.1)."""
+    return _dnn_network_identifier(dnn).lower()
+
+
+def _dnn(value, path):
+    """A DNN: an APN Network Identifier, optionally followed by an Operator Identifier."""
+    if not isinstance(value, str) or not _DNN.fullmatch(value):
+        _err(path, "%r is not a DNN: labels of letters, digits and '-', separated by dots, "
+                   "each starting and ending with a letter or digit and at most 63 characters" % (value,))
+    ni = _dnn_network_identifier(value)
+    if len(ni) + 1 > _DNN_NI_MAX_OCTETS:
+        _err(path, "%r is not a DNN: its Network Identifier %r encodes to %d octets, more than %d"
+                   % (value, ni, len(ni) + 1, _DNN_NI_MAX_OCTETS))
+    if ni.lower().startswith(_DNN_NI_RESERVED_PREFIXES):
+        _err(path, "%r is not a DNN: its Network Identifier must not start with %s"
+                   % (value, ", ".join("'%s'" % p for p in _DNN_NI_RESERVED_PREFIXES)))
+    if ni.lower().rsplit(".", 1)[-1] == "gprs":
+        _err(path, "%r is not a DNN: its Network Identifier must not end in '.gprs'; "
+                   "an Operator Identifier has the form [nid<NID>.]mnc<MNC>.mcc<MCC>.gprs" % (value,))
+    return value
+
+
 def _address_in(value, net, path):
     try:
         addr = ipaddress.IPv4Address(str(value))
@@ -99,7 +147,7 @@ def _address_in(value, net, path):
 
 def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_iface):
     path = "core.networks.%s" % name
-    if not _NETWORK_NAME.match(name):
+    if not _NETWORK_NAME.fullmatch(name):
         _err(path, "network names become interface names: lowercase letters, digits, '-' or '_', at most %d characters" % _IFNAMSIZ)
     raw = _dict(raw, path)
     _reject_unknown(raw, _NETWORK_KEYS | (_PRIVATE_NETWORK_KEYS if not require_iface else set()), path)
@@ -180,7 +228,7 @@ def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_
 def _instance_sides(name, raw, default_mode):
     """First pass over an instance: which networks it uses, and how."""
     path = "core.upf.instances.%s" % name
-    if not _INSTANCE_NAME.match(name):
+    if not _INSTANCE_NAME.fullmatch(name):
         _err(path, "instance names become Kubernetes namespaces (aether-upf-<name>): lowercase letters, digits and '-', starting and ending alphanumeric, at most 52 characters")
     raw = _dict(raw, path)
     _reject_unknown(raw, _INSTANCE_KEYS, path)
@@ -358,8 +406,9 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
             if pool.overlaps(other_pool):
                 _err(path + ".ue_ip_pool", "%s overlaps %s used by '%s'" % (pool, other_pool, other))
         pools[inst_name] = pool
+        dnn = _dnn(raw.get("dnn", _DEFAULT_DNN), path + ".dnn")
 
-        resolved = {"name": inst_name, "builtin": inst_name == _BUILTIN, "mode": mode, "ue_ip_pool": str(pool)}
+        resolved = {"name": inst_name, "builtin": inst_name == _BUILTIN, "mode": mode, "ue_ip_pool": str(pool), "dnn": dnn}
         for role, side in sides.items():
             net = networks[side["network"]]
             subnet = ipaddress.IPv4Network(net["subnet"])
@@ -394,6 +443,20 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
             if role == "access":
                 resolved[role]["ran_subnet"] = net["ran_subnet"]
         instances[inst_name] = resolved
+
+    # With IMS the built-in UPF serves the 'ims' DNN from core.ims.ue_ip_pool_ims
+    # next to its own pool, so that DNN and pool must not be configured twice.
+    # A DNN with another letter case or with an Operator Identifier is the same
+    # DNN, and the UPF refuses two pools for it.
+    ims = _dict(core.get("ims"), "core.ims")
+    if ims.get("ue_ip_pool_ims") is not None:
+        ims_pool = _cidr(ims["ue_ip_pool_ims"], "core.ims.ue_ip_pool_ims")
+        if _dnn_key(instances[_BUILTIN]["dnn"]) == _IMS_DNN:
+            _err("core.upf.instances.%s.dnn" % _BUILTIN, "%r names the DNN '%s' that IMS serves from core.ims.ue_ip_pool_ims; "
+                 "give the built-in UPF's own pool another DNN" % (instances[_BUILTIN]["dnn"], _IMS_DNN))
+        for other, other_pool in sorted(pools.items()):
+            if ims_pool.overlaps(other_pool):
+                _err("core.ims.ue_ip_pool_ims", "%s overlaps %s used by '%s'" % (ims_pool, other_pool, other))
 
     return {"networks": networks, "instances": instances}
 

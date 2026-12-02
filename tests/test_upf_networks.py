@@ -153,6 +153,8 @@ def test_unknown_keys_are_rejected():
 def test_network_name_rules():
     fails({"networks": {"N6": {"subnet": "10.0.0.0/24"}}, "upf": {"instances": {"default": {"core": {"network": "N6"}}}}}, "core.networks.N6: network names become interface names")
     fails({"networks": {"a-very-long-name-x": {"subnet": "10.0.0.0/24"}}, "upf": {"instances": {"default": {"core": {"network": "a-very-long-name-x"}}}}}, "core.networks.a-very-long-name-x")
+    # a YAML block scalar leaves a trailing newline, which '$' would accept
+    fails({"networks": {"n6\n": {"subnet": "10.0.0.0/24"}}, "upf": {"instances": {"default": {"core": {"network": "n6\n"}}}}}, "network names become interface names")
 
 
 def test_unused_and_undefined_networks():
@@ -210,8 +212,74 @@ def test_additional_upf_requires_pool_and_unique_addresses():
     fails({"upf": {"instances": {"edge": {"access": {"ip": "192.168.252.6"}, "core": {"ip": "192.168.250.6"}, "ue_ip_pool": "192.168.100.0/25"}}}}, "ue_ip_pool", "overlaps 192.168.100.0/24 used by 'default'")
 
 
+def test_pool_dnn_defaults_to_internet_and_can_be_set():
+    edge = {"access": {"ip": "192.168.252.6"}, "core": {"ip": "192.168.250.6"}, "ue_ip_pool": "192.168.101.0/24"}
+    r = resolve({"upf": {"instances": {"edge": edge}}})
+    assert r["instances"]["default"]["dnn"] == "internet"
+    assert r["instances"]["edge"]["dnn"] == "internet"
+    r = resolve({"upf": {"instances": {"edge": dict(edge, dnn="iot.mnc001.mcc001.gprs")}}})
+    assert r["instances"]["edge"]["dnn"] == "iot.mnc001.mcc001.gprs"
+
+
+def test_pool_dnn_must_be_a_dnn():
+    for bad in ("", "bad dnn", "-iot", "iot-", "iot.", ".iot", "iot..x", "a" * 101, 5, None,
+                "internet\n", "iot.gprs\n", "iot.mnc001.mcc001.gprs\n", "\ninternet"):
+        fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "is not a DNN")
+
+
+def _dnn_resolves(dnn):
+    return resolve({"upf": {"instances": {"default": {"dnn": dnn}}}})["instances"]["default"]["dnn"] == dnn
+
+
+def test_pool_dnn_label_is_at_most_63_characters():
+    # RFC 1035 label bound, checked even where the Network Identifier bound is not reached
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 64}}}}, "core.upf.instances.default.dnn", "at most 63 characters")
+    fails({"upf": {"instances": {"default": {"dnn": "a." + "b" * 64}}}}, "core.upf.instances.default.dnn", "at most 63 characters")
+
+
+def test_pool_dnn_network_identifier_is_at_most_63_octets():
+    # TS 23.003 clause 9.1.1: n characters encode to n + 1 octets
+    assert _dnn_resolves("a" * 62)
+    assert _dnn_resolves("a" * 30 + "." + "b" * 31)
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 63}}}}, "core.upf.instances.default.dnn", "encodes to 64 octets, more than 63")
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 31 + "." + "b" * 31}}}}, "core.upf.instances.default.dnn", "encodes to 64 octets")
+    # the Operator Identifier does not count toward the Network Identifier
+    assert _dnn_resolves("a" * 62 + ".mnc001.mcc001.gprs")
+    assert _dnn_resolves("a" * 62 + ".nid000007ed9d5.mnc012.mcc345.gprs")
+    fails({"upf": {"instances": {"default": {"dnn": "a" * 63 + ".mnc001.mcc001.gprs"}}}}, "core.upf.instances.default.dnn", "more than 63")
+
+
+def test_pool_dnn_network_identifier_reserved_forms():
+    # TS 23.003 clause 9.1.1
+    for bad in ("rac1", "LAC.example", "sgsn", "rnc-iot", "rac.mnc001.mcc001.gprs"):
+        fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "must not start with")
+    for bad in ("gprs", "iot.gprs", "iot.mnc01.mcc001.gprs", "iot.mnc001.mcc001.gprs.gprs"):
+        fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "must not end in '.gprs'")
+
+
+def test_ims_dnn_and_pool_are_not_configured_twice():
+    ims = {"pcscf_ip": "10.76.28.113", "ue_ip_pool_ims": "192.168.200.0/24"}
+    assert resolve({"ims": ims})["instances"]["default"]["dnn"] == "internet"
+    # 'ims' is an ordinary DNN without the IMS profile
+    assert resolve({"upf": {"instances": {"default": {"dnn": "ims"}}}})["instances"]["default"]["dnn"] == "ims"
+    # the UPF keys pools by the case-folded Network Identifier, so these all name 'ims'
+    for dnn in ("ims", "IMS", "ims.mnc001.mcc001.gprs", "Ims.MNC001.MCC001.GPRS", "ims.nid000007ed9d5.mnc012.mcc345.gprs"):
+        fails({"ims": ims, "upf": {"instances": {"default": {"dnn": dnn}}}},
+              "core.upf.instances.default.dnn", "names the DNN 'ims' that IMS serves")
+    # a DNN whose Network Identifier merely starts with 'ims' is another DNN
+    for dnn in ("ims2", "ims.example", "imsx.mnc001.mcc001.gprs"):
+        assert resolve({"ims": ims, "upf": {"instances": {"default": {"dnn": dnn}}}})["instances"]["default"]["dnn"] == dnn
+    # an additional UPF's pool is its own; only the built-in UPF carries the IMS pool
+    edge = {"access": {"ip": "192.168.252.6"}, "core": {"ip": "192.168.250.6"}, "ue_ip_pool": "192.168.101.0/24", "dnn": "ims"}
+    assert resolve({"ims": ims, "upf": {"instances": {"edge": edge}}})["instances"]["edge"]["dnn"] == "ims"
+    fails({"ims": dict(ims, ue_ip_pool_ims="192.168.100.128/25")}, "core.ims.ue_ip_pool_ims", "overlaps 192.168.100.0/24 used by 'default'")
+    fails({"ims": ims, "upf": {"instances": {"edge": dict(edge, ue_ip_pool="192.168.200.0/23")}}}, "core.ims.ue_ip_pool_ims", "used by 'edge'")
+    fails({"ims": dict(ims, ue_ip_pool_ims="192.168.200.1/24")}, "core.ims.ue_ip_pool_ims", "not an IPv4 network")
+
+
 def test_instance_name_rules():
     fails({"upf": {"instances": {"Edge_1": {"ue_ip_pool": "10.9.0.0/24"}}}}, "core.upf.instances.Edge_1: instance names become Kubernetes namespaces")
+    fails({"upf": {"instances": {"edge\n": {"ue_ip_pool": "10.9.0.0/24"}}}}, "instance names become Kubernetes namespaces")
 
 
 def test_ip_must_be_in_subnet_and_not_the_gateway():
