@@ -153,6 +153,8 @@ def test_unknown_keys_are_rejected():
 def test_network_name_rules():
     fails({"networks": {"N6": {"subnet": "10.0.0.0/24"}}, "upf": {"instances": {"default": {"core": {"network": "N6"}}}}}, "core.networks.N6: network names become interface names")
     fails({"networks": {"a-very-long-name-x": {"subnet": "10.0.0.0/24"}}, "upf": {"instances": {"default": {"core": {"network": "a-very-long-name-x"}}}}}, "core.networks.a-very-long-name-x")
+    # a YAML block scalar leaves a trailing newline, which '$' would accept
+    fails({"networks": {"n6\n": {"subnet": "10.0.0.0/24"}}, "upf": {"instances": {"default": {"core": {"network": "n6\n"}}}}}, "network names become interface names")
 
 
 def test_unused_and_undefined_networks():
@@ -220,7 +222,8 @@ def test_pool_dnn_defaults_to_internet_and_can_be_set():
 
 
 def test_pool_dnn_must_be_a_dnn():
-    for bad in ("", "bad dnn", "-iot", "iot-", "iot.", ".iot", "iot..x", "a" * 101, 5, None):
+    for bad in ("", "bad dnn", "-iot", "iot-", "iot.", ".iot", "iot..x", "a" * 101, 5, None,
+                "internet\n", "iot.gprs\n", "iot.mnc001.mcc001.gprs\n", "\ninternet"):
         fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "is not a DNN")
 
 
@@ -256,6 +259,7 @@ def test_pool_dnn_network_identifier_reserved_forms():
 
 def test_instance_name_rules():
     fails({"upf": {"instances": {"Edge_1": {"ue_ip_pool": "10.9.0.0/24"}}}}, "core.upf.instances.Edge_1: instance names become Kubernetes namespaces")
+    fails({"upf": {"instances": {"edge\n": {"ue_ip_pool": "10.9.0.0/24"}}}}, "instance names become Kubernetes namespaces")
 
 
 def test_ip_must_be_in_subnet_and_not_the_gateway():

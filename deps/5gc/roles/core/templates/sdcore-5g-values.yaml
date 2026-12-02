@@ -383,7 +383,7 @@ omec-sub-provision:
                 - "msisdn-9000000100"
               ip-domain-name: "pool1"
               ip-domains:
-                - dnn: internet
+                - dnn: {{ upf.dnn | default('internet') | to_json }}  # DNN the UPF's ue_ip_pools entry serves
                   dns-primary: "8.8.8.8"        # Value is sent to UE
                   mtu: 1456                     # Value is sent to UE when PDU Session Established
                   ue-ip-pool: {{ upf.ue_ip_pool }}  # IP address pool for subscribers

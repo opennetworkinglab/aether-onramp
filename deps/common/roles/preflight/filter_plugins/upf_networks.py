@@ -30,8 +30,8 @@ from ansible.errors import AnsibleFilterError
 # is bound by IFNAMSIZ (16 including the terminator). An instance name becomes
 # part of a Kubernetes namespace (`aether-upf-<name>`), so with that 11-byte
 # prefix it must fit a 63-character DNS label.
-_NETWORK_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,14}$")
-_INSTANCE_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$")
+_NETWORK_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,14}")
+_INSTANCE_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?")
 _IFNAMSIZ = 15
 
 _NETWORK_KEYS = {"iface", "vlan", "subnet", "gateway", "attach", "resource_name", "ran_subnet"}
@@ -63,8 +63,8 @@ _DEFAULT_DNN = "internet"
 # Identifier, bound to 63 octets, has at most 62 characters. The optional Operator
 # Identifier ("[nid<NID>.]mnc<MNC>.mcc<MCC>.gprs") adds at most 35, which keeps the
 # whole DNN within its 100-octet bound.
-_DNN = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
-_DNN_OI = re.compile(r"\.(nid[0-9a-f]{11}\.)?mnc[0-9]{3}\.mcc[0-9]{3}\.gprs$", re.IGNORECASE)
+_DNN = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
+_DNN_OI = re.compile(r"\.(nid[0-9a-f]{11}\.)?mnc[0-9]{3}\.mcc[0-9]{3}\.gprs\Z", re.IGNORECASE)
 _DNN_NI_MAX_OCTETS = 63
 _DNN_NI_RESERVED_PREFIXES = ("rac", "lac", "sgsn", "rnc")
 # Host index of a UPF's address within its network when not configured. The
@@ -103,7 +103,7 @@ def _cidr(value, path, min_prefix=8, max_prefix=30):
 
 def _dnn(value, path):
     """A DNN: an APN Network Identifier, optionally followed by an Operator Identifier."""
-    if not isinstance(value, str) or not _DNN.match(value):
+    if not isinstance(value, str) or not _DNN.fullmatch(value):
         _err(path, "%r is not a DNN: labels of letters, digits and '-', separated by dots, "
                    "each starting and ending with a letter or digit and at most 63 characters" % (value,))
     oi = _DNN_OI.search(value)
@@ -132,7 +132,7 @@ def _address_in(value, net, path):
 
 def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_iface):
     path = "core.networks.%s" % name
-    if not _NETWORK_NAME.match(name):
+    if not _NETWORK_NAME.fullmatch(name):
         _err(path, "network names become interface names: lowercase letters, digits, '-' or '_', at most %d characters" % _IFNAMSIZ)
     raw = _dict(raw, path)
     _reject_unknown(raw, _NETWORK_KEYS | (_PRIVATE_NETWORK_KEYS if not require_iface else set()), path)
@@ -213,7 +213,7 @@ def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_
 def _instance_sides(name, raw, default_mode):
     """First pass over an instance: which networks it uses, and how."""
     path = "core.upf.instances.%s" % name
-    if not _INSTANCE_NAME.match(name):
+    if not _INSTANCE_NAME.fullmatch(name):
         _err(path, "instance names become Kubernetes namespaces (aether-upf-<name>): lowercase letters, digits and '-', starting and ending alphanumeric, at most 52 characters")
     raw = _dict(raw, path)
     _reject_unknown(raw, _INSTANCE_KEYS, path)
