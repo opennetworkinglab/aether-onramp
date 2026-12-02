@@ -174,7 +174,6 @@
   register: core_storage_classes
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
 
 - name: set fact for presence of a default StorageClass
   set_fact:
@@ -188,7 +187,44 @@
       {{ (found | length > 0) | bool }}
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
+
+# In airgap mode a local manifest must be provided since the GitHub URL is
+# unreachable. The bootstrap bundle stages it at the path below; a custom
+# airgap toolchain can place its own copy at the same location.
+- name: resolve local-path-provisioner manifest source
+  set_fact:
+    core_lpp_manifest: >-
+      {%- if airgapped.enabled | default(false) | bool -%}
+        {{ core.get('mongodb', {}).get('operator', {}).get('lpp', {}).get('local_manifest',
+           '/var/lib/aether-ops/local-path-storage.yaml') }}
+      {%- else -%}
+        https://raw.githubusercontent.com/rancher/local-path-provisioner/{{ core.get('mongodb', {}).get('operator', {}).get('lpp', {}).get('version', 'v0.0.24') }}/deploy/local-path-storage.yaml
+      {%- endif -%}
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - not core_has_default_storage_class
+
+- name: check local-path-provisioner manifest exists (airgap)
+  stat:
+    path: "{{ core_lpp_manifest }}"
+  register: core_lpp_manifest_stat
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - not core_has_default_storage_class
+    - airgapped.enabled | default(false) | bool
+
+- name: fail when airgap local-path-provisioner manifest is missing
+  ansible.builtin.fail:
+    msg: >-
+      airgapped.enabled is true but the local-path-provisioner manifest was
+      not found at {{ core_lpp_manifest }}. The bootstrap bundle normally
+      stages this file; set core.mongodb.operator.lpp.local_manifest to
+      override the path.
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - not core_has_default_storage_class
+    - airgapped.enabled | default(false) | bool
+    - not (core_lpp_manifest_stat.stat.exists | default(false))
 
 - name: apply local-path-provisioner manifest for mongodb-kubernetes PVCs
   command:
@@ -196,11 +232,10 @@
       - kubectl
       - apply
       - -f
-      - "https://raw.githubusercontent.com/rancher/local-path-provisioner/{{ core.get('mongodb', {}).get('operator', {}).get('lpp', {}).get('version', 'v0.0.24') }}/deploy/local-path-storage.yaml"
+      - "{{ core_lpp_manifest }}"
       - --wait=true
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
     - not core_has_default_storage_class
 
 - name: patch local-path StorageClass as default
@@ -214,7 +249,6 @@
       - '{"metadata": {"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
     - not core_has_default_storage_class
 
 # The 5g-control-plane chart's mongodbCommunity path only renders a
@@ -223,56 +257,121 @@
 # as sdcore-helm-charts documents next to mongodbCommunity in
 # 5g-control-plane/values.yaml. Without it, the helm install below fails with
 # "no matches for kind MongoDBCommunity ... ensure CRDs are installed first".
+# Resolve the mongodb-kubernetes chart source. In airgap mode a local chart
+# directory replaces the remote helm repo; the bootstrap bundle stages the
+# chart at the default path below.
+- name: set mongodb operator chart facts
+  set_fact:
+    core_mongodb_use_local: "{{ (airgapped.enabled | default(false) | bool) and
+      (core.get('mongodb', {}).get('operator', {}).get('helm', {}).get('local_chart', '') != '') }}"
+    core_mongodb_local_chart: "{{ core.get('mongodb', {}).get('operator', {}).get('helm', {}).get('local_chart',
+      '/var/lib/aether-ops/helm-charts/mongodb-kubernetes/helm_chart') }}"
+  when:
+    - inventory_hostname in groups['master_nodes']
+
+- name: check mongodb-kubernetes local chart exists (airgap)
+  stat:
+    path: "{{ core_mongodb_local_chart }}"
+  register: core_mongodb_local_chart_stat
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - airgapped.enabled | default(false) | bool
+
+# Auto-enable local chart install when the chart directory is present on
+# disk, even if core.mongodb.operator.helm.local_chart was not explicitly
+# set. The bootstrap bundle always stages charts at the default path, so
+# this keeps the common airgap flow zero-config.
+- name: auto-detect mongodb-kubernetes local chart in airgap
+  set_fact:
+    core_mongodb_use_local: true
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - airgapped.enabled | default(false) | bool
+    - not (core_mongodb_use_local | bool)
+    - core_mongodb_local_chart_stat.stat.exists | default(false)
+
 - name: add mongodb helm repo
   kubernetes.core.helm_repository:
     name: mongodb
     repo_url: "https://mongodb.github.io/helm-charts"
   when:
     - inventory_hostname in groups['master_nodes']
+    - not (core_mongodb_use_local | bool)
     - not (airgapped.enabled | default(false) | bool)
 
 - name: deploy mongodb-kubernetes operator and CRDs
   kubernetes.core.helm:
-    update_repo_cache: true
+    update_repo_cache: "{{ not (core_mongodb_use_local | bool) }}"
     name: mongodb-kubernetes
     release_namespace: aether-5gc
     create_namespace: true
-    chart_ref: "{{ core.get('mongodb', {}).get('operator', {}).get('helm', {}).get('chart_ref') | default('mongodb/mongodb-kubernetes', true) }}"
-    chart_version: "{{ core.get('mongodb', {}).get('operator', {}).get('helm', {}).get('chart_version') | default(omit, true) }}"
+    chart_ref: >-
+      {{ core_mongodb_local_chart if (core_mongodb_use_local | bool)
+         else core.get('mongodb', {}).get('operator', {}).get('helm', {}).get('chart_ref') | default('mongodb/mongodb-kubernetes', true) }}
+    chart_version: >-
+      {{ omit if (core_mongodb_use_local | bool)
+         else core.get('mongodb', {}).get('operator', {}).get('helm', {}).get('chart_version') | default(omit, true) }}
     values:
       operator:
         watchNamespace: aether-5gc
+      registry:
+        pullPolicy: IfNotPresent
     wait: true
     wait_timeout: "5m0s"
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
+    - (core_mongodb_use_local | bool) or not (airgapped.enabled | default(false) | bool)
 
-# Mirrors amp/monitor's airgap notice: this role has no offline bundle for
-# the mongodb-kubernetes chart today, so the operator install is skipped
-# rather than half-applied.
 - name: notice | mongodb-kubernetes operator skipped in airgap mode
   ansible.builtin.debug:
     msg: |
-      airgapped.enabled is true, so the mongodb-kubernetes operator/CRDs were
-      not installed from https://mongodb.github.io/helm-charts. The sd-core
-      deploy below will fail with "no matches for kind MongoDBCommunity" unless the
-      operator and its CRDs are already present in the cluster (e.g.
-      pre-loaded from an offline bundle).
+      airgapped.enabled is true and no local mongodb-kubernetes chart was
+      found at {{ core_mongodb_local_chart }}. Set
+      core.mongodb.operator.helm.local_chart to the chart directory, or
+      pre-install the operator and its CRDs before running the 5gc role.
   when:
     - inventory_hostname in groups['master_nodes']
     - airgapped.enabled | default(false) | bool
+    - not (core_mongodb_use_local | bool)
 
 # The 5g-control-plane chart's kafka path only renders Kafka
 # and KafkaNodePool custom resources; it expects the Strimzi operator already
 # watching the release namespace. Without it, the helm install below fails
 # with "no matches for kind Kafka ... ensure CRDs are installed first".
+# Resolve the strimzi chart source, same pattern as mongodb above.
+- name: set strimzi operator chart facts
+  set_fact:
+    core_strimzi_use_local: "{{ (airgapped.enabled | default(false) | bool) and
+      (core.get('kafka', {}).get('operator', {}).get('helm', {}).get('local_chart', '') != '') }}"
+    core_strimzi_local_chart: "{{ core.get('kafka', {}).get('operator', {}).get('helm', {}).get('local_chart',
+      '/var/lib/aether-ops/helm-charts/strimzi-kafka-operator/helm-charts/helm3/strimzi-kafka-operator') }}"
+  when:
+    - inventory_hostname in groups['master_nodes']
+
+- name: check strimzi local chart exists (airgap)
+  stat:
+    path: "{{ core_strimzi_local_chart }}"
+  register: core_strimzi_local_chart_stat
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - airgapped.enabled | default(false) | bool
+
+- name: auto-detect strimzi local chart in airgap
+  set_fact:
+    core_strimzi_use_local: true
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - airgapped.enabled | default(false) | bool
+    - not (core_strimzi_use_local | bool)
+    - core_strimzi_local_chart_stat.stat.exists | default(false)
+
 - name: add strimzi helm repo
   kubernetes.core.helm_repository:
     name: strimzi
     repo_url: "{{ core.get('kafka', {}).get('operator', {}).get('helm', {}).get('repo_url') | default('https://strimzi.io/charts/', true) }}"
   when:
     - inventory_hostname in groups['master_nodes']
+    - not (core_strimzi_use_local | bool)
     - not (airgapped.enabled | default(false) | bool)
 
 # Helm installs a chart's crds/ only when the CRDs don't exist yet and never
@@ -286,7 +385,6 @@
   register: core_strimzi_kafka_crd
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
 
 - name: fail when existing strimzi CRDs do not serve kafka.strimzi.io/v1
   ansible.builtin.fail:
@@ -301,18 +399,24 @@
       then rerun the install.
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
     - core_strimzi_kafka_crd.resources | default([]) | length > 0
     - "'v1' not in (core_strimzi_kafka_crd.resources[0].spec.versions | selectattr('served') | map(attribute='name') | list)"
 
 - name: deploy strimzi kafka operator and CRDs
   kubernetes.core.helm:
-    update_repo_cache: true
+    update_repo_cache: "{{ not (core_strimzi_use_local | bool) }}"
     name: strimzi-kafka-operator
     release_namespace: aether-5gc
     create_namespace: true
-    chart_ref: "{{ core.get('kafka', {}).get('operator', {}).get('helm', {}).get('chart_ref') | default('strimzi/strimzi-kafka-operator', true) }}"
-    chart_version: "{{ core.get('kafka', {}).get('operator', {}).get('helm', {}).get('chart_version') | default(omit, true) }}"
+    chart_ref: >-
+      {{ core_strimzi_local_chart if (core_strimzi_use_local | bool)
+         else core.get('kafka', {}).get('operator', {}).get('helm', {}).get('chart_ref') | default('strimzi/strimzi-kafka-operator', true) }}
+    chart_version: >-
+      {{ omit if (core_strimzi_use_local | bool)
+         else core.get('kafka', {}).get('operator', {}).get('helm', {}).get('chart_version') | default(omit, true) }}
+    values:
+      image:
+        imagePullPolicy: IfNotPresent
     # No watchNamespaces: the operator watches its release namespace
     # (aether-5gc) by default. Listing that same namespace explicitly makes
     # the chart render every RoleBinding twice, and the install fails with
@@ -321,19 +425,19 @@
     wait_timeout: "5m0s"
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
+    - (core_strimzi_use_local | bool) or not (airgapped.enabled | default(false) | bool)
 
 - name: notice | strimzi kafka operator skipped in airgap mode
   ansible.builtin.debug:
     msg: |
-      airgapped.enabled is true, so the Strimzi operator/CRDs were not
-      installed from https://strimzi.io/charts/. The sd-core deploy below
-      will fail with "no matches for kind Kafka" unless the operator and its
-      CRDs are already present in the cluster (e.g. pre-loaded from an
-      offline bundle).
+      airgapped.enabled is true and no local strimzi chart was found at
+      {{ core_strimzi_local_chart }}. Set
+      core.kafka.operator.helm.local_chart to the chart directory, or
+      pre-install the operator and its CRDs before running the 5gc role.
   when:
     - inventory_hostname in groups['master_nodes']
     - airgapped.enabled | default(false) | bool
+    - not (core_strimzi_use_local | bool)
 
 # TODO: add systems check to avoid issues (e.g., mongodb needing avx support)
 - name: deploy aether 5gc

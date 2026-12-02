@@ -113,7 +113,6 @@
   register: core_remaining_pvcs
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
   ignore_errors: yes
 
 - name: set fact for other workloads still using the local-path StorageClass
@@ -128,7 +127,6 @@
       {{ (found | length > 0) | bool }}
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
 
 - name: notice | local-path-provisioner left in place, still in use elsewhere
   ansible.builtin.debug:
@@ -137,8 +135,22 @@
       local-path StorageClass, so it was left installed.
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
     - core_local_path_in_use_elsewhere | default(false)
+
+# In airgap mode the manifest was applied from a local file; use the same
+# source to delete so kubectl can match resources without network access.
+- name: resolve local-path-provisioner manifest for uninstall
+  set_fact:
+    core_lpp_uninstall_manifest: >-
+      {%- if airgapped.enabled | default(false) | bool -%}
+        {{ core.get('mongodb', {}).get('operator', {}).get('lpp', {}).get('local_manifest',
+           '/var/lib/aether-ops/local-path-storage.yaml') }}
+      {%- else -%}
+        https://raw.githubusercontent.com/rancher/local-path-provisioner/{{ core.get('mongodb', {}).get('operator', {}).get('lpp', {}).get('version', 'v0.0.24') }}/deploy/local-path-storage.yaml
+      {%- endif -%}
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - not (core_local_path_in_use_elsewhere | default(false))
 
 - name: remove local-path-provisioner
   command:
@@ -146,11 +158,10 @@
       - kubectl
       - delete
       - -f
-      - "https://raw.githubusercontent.com/rancher/local-path-provisioner/{{ core.get('mongodb', {}).get('operator', {}).get('lpp', {}).get('version', 'v0.0.24') }}/deploy/local-path-storage.yaml"
+      - "{{ core_lpp_uninstall_manifest }}"
       - --wait=true
   when:
     - inventory_hostname in groups['master_nodes']
-    - not (airgapped.enabled | default(false) | bool)
     - not (core_local_path_in_use_elsewhere | default(false))
   ignore_errors: yes
 
