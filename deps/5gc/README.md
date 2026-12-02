@@ -101,7 +101,10 @@ clause 9.1.1: a Network Identifier of at most 62 characters (63 octets once
 encoded), optionally followed by an Operator Identifier
 `[nid<NID>.]mnc<MNC>.mcc<MCC>.gprs`. The subscribers provisioned with the core
 get the `default` instance's `dnn`, so a UE must request that DNN; the bundled
-gNBsim, UERANSIM, srsRAN and O-CUDU UE configurations request `internet`.
+gNBsim, UERANSIM, srsRAN and O-CUDU UE configurations request `internet`. With
+the IMS profile (`core.ims.ue_ip_pool_ims` set), the built-in UPF also serves
+the `ims` DNN from that pool, so its own `dnn` must not be `ims` (in any letter
+case) and no `ue_ip_pool` may overlap the IMS pool.
 `default` is the built-in UPF
 deployed with the core and always exists. Every other instance is deployed by
 `make 5gc-upf-install` as

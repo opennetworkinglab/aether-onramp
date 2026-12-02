@@ -67,6 +67,9 @@ _DNN = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A
 _DNN_OI = re.compile(r"\.(nid[0-9a-f]{11}\.)?mnc[0-9]{3}\.mcc[0-9]{3}\.gprs\Z", re.IGNORECASE)
 _DNN_NI_MAX_OCTETS = 63
 _DNN_NI_RESERVED_PREFIXES = ("rac", "lac", "sgsn", "rnc")
+# The IMS profile (core.ims.ue_ip_pool_ims, rendered by sdcore-5g-values-ims.yaml)
+# gives the built-in UPF a second pool and subscriber IP domain for this DNN.
+_IMS_DNN = "ims"
 # Host index of a UPF's address within its network when not configured. The
 # host itself takes the first address when it is the gateway.
 _UPF_HOST_INDEX = 3
@@ -428,6 +431,19 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
             if role == "access":
                 resolved[role]["ran_subnet"] = net["ran_subnet"]
         instances[inst_name] = resolved
+
+    # With IMS the built-in UPF serves the 'ims' DNN from core.ims.ue_ip_pool_ims
+    # next to its own pool, so that DNN and pool must not be configured twice.
+    # The case of a DNN's letters is not significant (TS 23.003 clause 9.1).
+    ims = _dict(core.get("ims"), "core.ims")
+    if ims.get("ue_ip_pool_ims") is not None:
+        ims_pool = _cidr(ims["ue_ip_pool_ims"], "core.ims.ue_ip_pool_ims")
+        if instances[_BUILTIN]["dnn"].lower() == _IMS_DNN:
+            _err("core.upf.instances.%s.dnn" % _BUILTIN, "%r is the DNN IMS serves from core.ims.ue_ip_pool_ims; "
+                 "give the built-in UPF's own pool another DNN" % (instances[_BUILTIN]["dnn"],))
+        for other, other_pool in sorted(pools.items()):
+            if ims_pool.overlaps(other_pool):
+                _err("core.ims.ue_ip_pool_ims", "%s overlaps %s used by '%s'" % (ims_pool, other_pool, other))
 
     return {"networks": networks, "instances": instances}
 

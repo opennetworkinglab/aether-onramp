@@ -257,6 +257,22 @@ def test_pool_dnn_network_identifier_reserved_forms():
         fails({"upf": {"instances": {"default": {"dnn": bad}}}}, "core.upf.instances.default.dnn", "must not end in '.gprs'")
 
 
+def test_ims_dnn_and_pool_are_not_configured_twice():
+    ims = {"pcscf_ip": "10.76.28.113", "ue_ip_pool_ims": "192.168.200.0/24"}
+    assert resolve({"ims": ims})["instances"]["default"]["dnn"] == "internet"
+    # 'ims' is an ordinary DNN without the IMS profile
+    assert resolve({"upf": {"instances": {"default": {"dnn": "ims"}}}})["instances"]["default"]["dnn"] == "ims"
+    for dnn in ("ims", "IMS"):
+        fails({"ims": ims, "upf": {"instances": {"default": {"dnn": dnn}}}},
+              "core.upf.instances.default.dnn", "is the DNN IMS serves")
+    # an additional UPF's pool is its own; only the built-in UPF carries the IMS pool
+    edge = {"access": {"ip": "192.168.252.6"}, "core": {"ip": "192.168.250.6"}, "ue_ip_pool": "192.168.101.0/24", "dnn": "ims"}
+    assert resolve({"ims": ims, "upf": {"instances": {"edge": edge}}})["instances"]["edge"]["dnn"] == "ims"
+    fails({"ims": dict(ims, ue_ip_pool_ims="192.168.100.128/25")}, "core.ims.ue_ip_pool_ims", "overlaps 192.168.100.0/24 used by 'default'")
+    fails({"ims": ims, "upf": {"instances": {"edge": dict(edge, ue_ip_pool="192.168.200.0/23")}}}, "core.ims.ue_ip_pool_ims", "used by 'edge'")
+    fails({"ims": dict(ims, ue_ip_pool_ims="192.168.200.1/24")}, "core.ims.ue_ip_pool_ims", "not an IPv4 network")
+
+
 def test_instance_name_rules():
     fails({"upf": {"instances": {"Edge_1": {"ue_ip_pool": "10.9.0.0/24"}}}}, "core.upf.instances.Edge_1: instance names become Kubernetes namespaces")
     fails({"upf": {"instances": {"edge\n": {"ue_ip_pool": "10.9.0.0/24"}}}}, "instance names become Kubernetes namespaces")
