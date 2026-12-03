@@ -30,7 +30,7 @@ ims:
 
   dns:
     # Address of the IMS DNS Service: a free one of the cluster's Service CIDR.
-    # Empty picks one that is free, or keeps the one a previous install used.
+    # Empty keeps the one a previous install used, or has Kubernetes allocate one.
     cluster_ip: ""
 
   # Node (kubernetes.io/hostname) that runs the P-CSCF and RTPengine, the
@@ -40,9 +40,10 @@ ims:
   # Subscribers of the IMS, provisioned in PyHSS (the HSS) after the install.
   provisioning:
     enabled: false
-    # Take the IMSI ranges, keys and MSISDNs from the simapp configuration the
-    # core was installed with (/tmp/sdcore-5g-values.yaml on the master node),
-    # so that a UE is defined once for the core and for the IMS.
+    # Take the IMSI ranges and keys, and the MSISDNs of the device groups, from
+    # the simapp configuration the core was installed with
+    # (/tmp/sdcore-5g-values.yaml on the master node), so that a UE is defined
+    # once for the core and for the IMS.
     from_simapp: true
     # Used when from_simapp is false: ranges as in the chart's
     # provisioning.subscribers (imsiStart, imsiEnd, msisdnStart, key, opc, ...).

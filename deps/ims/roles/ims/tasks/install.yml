@@ -137,9 +137,11 @@
 # ---- the address of the IMS DNS ----
 
 # Every IMS pod uses the IMS DNS as its resolver and needs its address when it
-# is created, so the Service has a fixed one. Keep the one a previous install
-# gave it; otherwise take the first free address from .250 down in the
-# network of the cluster's Service addresses (the one of Service kubernetes).
+# is created, so the Service has a fixed one: ims.dns.cluster_ip, else the one
+# a previous install gave it, else one Kubernetes allocates from the cluster's
+# Service CIDR (whatever its size, failing when it is exhausted). For that the
+# Service is created ahead of the chart, without an address, and with the
+# ownership metadata of the release, so that Helm adopts it.
 - name: look for an existing IMS DNS Service
   kubernetes.core.k8s_info:
     api_version: v1
@@ -149,15 +151,38 @@
   register: ims_dns_service
   when: inventory_hostname in groups['master_nodes']
 
-- name: list the Service addresses in use
-  kubernetes.core.k8s_info:
-    api_version: v1
-    kind: Service
-  register: ims_all_services
+- name: have Kubernetes allocate the address of the IMS DNS Service
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: dns
+        namespace: "{{ ims.namespace }}"
+        labels:
+          app.kubernetes.io/managed-by: Helm
+        annotations:
+          meta.helm.sh/release-name: ims
+          meta.helm.sh/release-namespace: "{{ ims.namespace }}"
+      spec:
+        type: ClusterIP
+        selector:
+          release: ims
+          app: dns
+        ports:
+          - name: dns-udp
+            port: 53
+            protocol: UDP
+          - name: dns-tcp
+            port: 53
+            protocol: TCP
+  register: ims_dns_allocated
   when:
     - inventory_hostname in groups['master_nodes']
     - ims.dns.cluster_ip | default('') | length == 0
     - ims_dns_service.resources | length == 0
+    - (ims['values'] | default({})).dns.deploy | default(true) | bool
 
 - name: choose the address of the IMS DNS Service
   ansible.builtin.set_fact:
@@ -166,13 +191,8 @@
       {{ ims.dns.cluster_ip }}
       {%- elif ims_dns_service.resources | length > 0 -%}
       {{ ims_dns_service.resources[0].spec.clusterIP }}
-      {%- else -%}
-      {%- set anchor = (ims_all_services.resources | selectattr('metadata.name', 'equalto', 'kubernetes')
-                        | map(attribute='spec.clusterIP') | first) -%}
-      {%- set net = anchor.split('.')[:3] | join('.') -%}
-      {%- set used = ims_all_services.resources | map(attribute='spec.clusterIPs') | select('defined') | select('iterable') | flatten -%}
-      {%- set free = range(250, 99, -1) | map('string') | map('regex_replace', '^', net ~ '.') | reject('in', used) | list -%}
-      {{ free | first }}
+      {%- elif ims_dns_allocated.result is defined -%}
+      {{ ims_dns_allocated.result.spec.clusterIP }}
       {%- endif -%}
   when: inventory_hostname in groups['master_nodes']
 
@@ -188,7 +208,8 @@
 # simapp provisions the SD-Core from the ranges of omec-sub-provision in the
 # values file the core was installed with; the IMS takes the same ranges. A
 # range of subscribers gives the IMSIs and the keys, and the device group that
-# holds the IMSIs gives the MSISDNs.
+# holds an IMSI gives its MSISDN: from the lists imsis and msisdns, paired by
+# position, or from the range imsi-start..imsi-end and msisdn-start onwards.
 #
 # The same file gives the PLMN of the core, from which the IMS domain is built.
 - name: read the values the core was installed with
@@ -257,33 +278,14 @@
     - ims.provisioning.from_simapp | bool
     - ims_core_values.content is not defined
 
+# filter_plugins/ims_subscribers.py pairs every IMSI of a range with the
+# MSISDN its device group gives it, in either form, and merges consecutive
+# pairs into the ranges of the chart.
 - name: take the subscribers from simapp
   ansible.builtin.set_fact:
     ims_provision_subscribers: >-
-      {%- set simapp = (ims_core_values.content | b64decode | from_yaml)['omec-sub-provision'].config.simapp.cfgFiles['simapp.yaml'].configuration -%}
-      {%- set ns = namespace(out=[]) -%}
-      {%- for s in simapp.subscribers -%}
-      {%- set found = namespace(group=none) -%}
-      {%- for g in simapp['device-groups'] | default([]) if found.group is none
-            and g['imsi-start'] | string <= s['ueId-start'] | string and s['ueId-end'] | string <= g['imsi-end'] | string -%}
-      {%- set found.group = g -%}
-      {%- endfor -%}
-      {%- if found.group is none -%}
-      {{ ('no device group of simapp holds the IMSIs ' ~ s['ueId-start'] ~ '-' ~ s['ueId-end']) | mandatory }}
-      {%- endif -%}
-      {%- set width = (found.group['msisdn-start'] | regex_replace('^msisdn-', '')) | length -%}
-      {%- set first = (found.group['msisdn-start'] | regex_replace('^msisdn-', '')) | int
-                      + (s['ueId-start'] | int - found.group['imsi-start'] | int) -%}
-      {%- set _ = ns.out.append({
-            'imsiStart': s['ueId-start'] | string,
-            'imsiEnd': s['ueId-end'] | string,
-            'msisdnStart': ('%0' ~ width ~ 'd') | format(first),
-            'key': s['key'] | string,
-            'opc': s['opc'] | string,
-            'sqn': (s['sequenceNumber'] | string | int(0, 16))
-          }) -%}
-      {%- endfor -%}
-      {{ ns.out | to_json }}
+      {{ ((ims_core_values.content | b64decode | from_yaml)['omec-sub-provision'].config.simapp.cfgFiles['simapp.yaml'].configuration
+          | simapp_ims_subscribers) | to_json }}
   when:
     - inventory_hostname in groups['master_nodes']
     - ims.provisioning.enabled | bool

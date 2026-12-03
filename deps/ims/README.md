@@ -45,7 +45,10 @@ volume of MySQL, where PyHSS keeps the subscribers.
 
 With `ims.provisioning.enabled: true` (set in `main-ims.yml`) the install also provisions PyHSS, the HSS of the
 IMS, from the simapp configuration the core was installed with: the IMSI ranges and keys of `omec-sub-provision`,
-and the MSISDNs of the device group that holds them. A UE is defined once, for the core and for the IMS.
+and for every IMSI the MSISDN its device group gives it: at the same position, when the group lists `imsis` and
+`msisdns`, or one by one from `msisdn-start` (to `msisdn-end`), when it gives `imsi-start` and `imsi-end`. An IMSI
+that no device group holds is not served by the core and is left out; one without an MSISDN stops the install. A UE is
+defined once, for the core and for the IMS.
 Install the core first, since the values file it writes is where the ranges are read. To list the ranges instead,
 set `ims.provisioning.from_simapp: false` and `ims.provisioning.subscribers`. A changed key is not updated in an
 existing subscriber; see `ims-helm-charts/README.md`.
@@ -60,8 +63,9 @@ existing subscriber; see `ims-helm-charts/README.md`.
   sysctl, unless `ims.values.pcscf.nonlocalBind` is set.
 - Gives the IMS DNS Service a fixed address (`ims.dns.cluster_ip`). Every IMS pod uses
   that DNS as its resolver, so its address has to be known when the pods are created.
-  Empty (the default) keeps the one a previous install used, or takes the first free
-  one from `.250` down in the network of the cluster's Service addresses.
+  Empty (the default) keeps the one a previous install used, or has Kubernetes allocate
+  one from the cluster's Service CIDR: the `dns` Service is created before the chart,
+  with the ownership metadata of the release, and Helm adopts it.
 - Installs the chart with the values it derives from `core.ims` and `ims`; `ims.values`
   adds or overrides any other value of the chart.
 
