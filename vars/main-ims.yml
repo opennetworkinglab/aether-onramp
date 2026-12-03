@@ -22,7 +22,7 @@ k8s:
     version: v3.20.0
 
 core:
-  values_file: "deps/5gc/roles/core/templates/sdcore-5g-values-ims.yaml"
+  values_file: "deps/5gc/roles/core/templates/sdcore-5g-values.yaml"
   networks:
     access:
       ran_subnet: "172.20.0.0/16"   # gNB network; "" derives it from the access interface
@@ -38,8 +38,21 @@ core:
   amf:
     ip: "10.76.28.113"
   ims:
-    pcscf_ip: "10.76.28.113"
+    pcscf_ip: "10.76.28.113"   # address of the node that runs the P-CSCF and RTPengine
     ue_ip_pool_ims: "192.168.200.0/24"
+
+# The IMS itself, deployed by `make aether-ims-install` after the core. See
+# deps/ims/vars/main.yml for every setting.
+ims:
+  # Provision the subscribers of simapp in the HSS of the IMS as well.
+  provisioning:
+    enabled: true
+  helm:
+    local_charts: false      # set chart_ref to local path name if true
+    chart_ref: oci://ghcr.io/opennetworkinglab/ims
+    chart_version: 0.0.3
+  # The IMS domain takes the PLMN of the core (the network slices of
+  # sdcore-5g-values.yaml); set ims.mcc and ims.mnc only to choose among several.
 
 gnbsim:
   docker:

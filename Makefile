@@ -14,6 +14,7 @@ export SRSRAN_ROOT_DIR ?= $(AETHER_ROOT_DIR)/deps/srsran
 export OCUDU_ROOT_DIR ?= $(AETHER_ROOT_DIR)/deps/ocudu
 export UERANSIM_ROOT_DIR ?= $(AETHER_ROOT_DIR)/deps/ueransim
 export N3IWF_ROOT_DIR ?= $(AETHER_ROOT_DIR)/deps/n3iwf
+export IMS_ROOT_DIR ?= $(AETHER_ROOT_DIR)/deps/ims
 export K8S_ROOT_DIR ?= $(AETHER_ROOT_DIR)/deps/k8s
 
 export ANSIBLE_NAME ?= ansible-aether
@@ -58,6 +59,8 @@ aether-oscric-ric-install: oscric-ric-install
 aether-oscric-ric-uninstall: oscric-ric-uninstall
 aether-n3iwf-install: n3iwf-install
 aether-n3iwf-uninstall: n3iwf-uninstall
+aether-ims-install: ims-install
+aether-ims-uninstall: ims-uninstall
 
 #### Shortcut for QuickStart Only ####
 aether-install: k8s-install 5gc-install gnbsim-install amp-install
@@ -123,6 +126,10 @@ aether-ueransim-stop: ueransim-stop
 
 # 	gnbsim-simulator-start
 
+### Provision the IMS (blueprint main-ims.yml) ###
+# 	ims-install        (after 5gc-install)
+# 	ims-uninstall
+
 ### Provision and run ueransim     ###
 # 	ueransim-install
 # 	ueransim-run
@@ -142,3 +149,4 @@ include $(SDRAN_ROOT_DIR)/Makefile
 include $(UERANSIM_ROOT_DIR)/Makefile
 include $(OSCRIC_ROOT_DIR)/Makefile
 include $(N3IWF_ROOT_DIR)/Makefile
+include $(IMS_ROOT_DIR)/Makefile

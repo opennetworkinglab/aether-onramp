@@ -650,7 +650,7 @@
       - ip
       - route
       - replace
-      - "{{ core.ims.ue_ip_pool_ims | ansible.utils.ipaddr('network/prefix') }}"
+      - "{{ core.ims.ue_ip_pool_ims | network_prefix }}"
       - via
       - "{{ upf_instances.default.core.ip }}"
       - dev
