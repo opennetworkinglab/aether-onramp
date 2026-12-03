@@ -1,0 +1,42 @@
+---
+
+- name: verify kubeconfig prerequisites for ims uninstall
+  import_role:
+    name: preflight
+    tasks_from: kubeconfig.yml
+  vars:
+    kubeconfig_component_name: IMS
+    kubeconfig_help_text: >-
+      Run the k8s provisioning flow first, or set kubeconfig_source and rerun
+      the install path that bootstraps it.
+
+- name: remove ims
+  kubernetes.core.helm:
+    name: ims
+    release_namespace: "{{ ims.namespace }}"
+    state: absent
+    wait: true
+  when: inventory_hostname in groups['master_nodes']
+  ignore_errors: true
+
+# Removes the volume of MySQL with it, and the subscribers PyHSS keeps there.
+- name: remove the ims namespace
+  kubernetes.core.k8s:
+    state: absent
+    api_version: v1
+    kind: Namespace
+    name: "{{ ims.namespace }}"
+    wait: true
+    wait_timeout: 300
+  when: inventory_hostname in groups['master_nodes']
+  ignore_errors: true
+
+- name: remove the staged ims chart and values
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /tmp/ims-helm-charts
+    - /tmp/ims-values.yaml
+  when: inventory_hostname in groups['master_nodes']
+  ignore_errors: true

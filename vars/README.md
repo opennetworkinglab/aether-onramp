@@ -35,6 +35,13 @@ blueprints include:
   providing a second way to direct workload at the Core. Details documented
   [here](https://docs.aetherproject.org/onramp/blueprints.html#ueransim).
 
+* `main-ims.yml`: Configures the Core to serve an IMS (VoNR) and deploys the IMS
+  in the same Kubernetes cluster, in namespace `ims`. The P-CSCF asks the AF of the
+  Core for QoS. Deploy with `make aether-5gc-install` and then
+  `make aether-ims-install`. Only this IMS, in the same cluster, is supported;
+  a third-party IMS or one outside the cluster has not been tested. Details in
+  `deps/ims/README.md`.
+
 * `main-sriov.yml`: Configures UPF in DPDK/SRIOV mode. It will help to improve
   UPF packet processing performance. Details documented
   [here](https://docs.aetherproject.org/onramp/blueprints.html#enable-sr-iov-and-dpdk).

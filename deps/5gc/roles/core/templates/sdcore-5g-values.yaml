@@ -117,6 +117,10 @@ omec-control-plane:
         smfcfg.yaml:
           configuration:
             enableDBStore: true  # Store SMF subscribers in the datastore
+{% if core.ims is defined %}
+            pcscfInfos:       # P-CSCF address given to the UEs of the IMS
+              ipv4: {{ core.ims.pcscf_ip }}
+{% endif %}
             # staticIpInfo:
             #   - dnn: internet
             #     imsiIpInfo:
@@ -130,6 +134,15 @@ omec-control-plane:
     #  cfgFiles:
     #    pcfcfg.yaml:
     #      configuration:
+
+    # Application Function: the N5 consumer of the IMS. The P-CSCF of the IMS
+    # blueprint (deps/ims) runs in this cluster and calls the AF through its
+    # Service, http://af.aether-5gc.svc.cluster.local:7782/api/nf, so the AF
+    # needs no external address. By design that is the only IMS supported: a
+    # third-party IMS, or one outside the cluster, has not been tested (see
+    # deps/ims/README.md). Set af.deploy: false to run without it.
+    # af:
+    #   deploy: true
 
     nrf:
       cfgFiles:
@@ -383,6 +396,22 @@ omec-sub-provision:
                 - "msisdn-9000000100"
               ip-domain-name: "pool1"
               ip-domains:
+{% if core.ims is defined and core.ims.ue_ip_pool_ims is defined %}
+                - dnn: ims
+                  dns-primary: "8.8.8.8"
+                  mtu: 1400
+                  ue-ip-pool: {{ core.ims.ue_ip_pool_ims }}  # IP address pool for IMS dnn
+                  ue-dnn-qos:
+                    dnn-mbr-downlink: 3850
+                    dnn-mbr-uplink: 2530
+                    bitrate-unit: kbps
+                    traffic-class:
+                      name: "platinum"
+                      qci: 5
+                      arp: 1
+                      pdb: 100
+                      pelr: 6
+{% endif %}
                 - dnn: {{ upf.dnn | default('internet') | to_json }}  # DNN the UPF's ue_ip_pools entry serves
                   dns-primary: "8.8.8.8"        # Value is sent to UE
                   mtu: 1456                     # Value is sent to UE when PDU Session Established
@@ -500,6 +529,10 @@ omec-user-plane:
             ue_ip_pools:                # One pool per DNN, used if enable_ue_ip_alloc=true
               - dnn: {{ upf.dnn | default('internet') | to_json }}
                 pool: {{ upf.ue_ip_pool | to_json }}
+{% if core.ims is defined and core.ims.ue_ip_pool_ims is defined %}
+              - dnn: "ims"
+                pool: {{ core.ims.ue_ip_pool_ims | to_json }}
+{% endif %}
           slice_rate_limit_config:       # Slice-level rate limiting
             # Uplink
             n6_bps: 10000000000          # 10Gbps

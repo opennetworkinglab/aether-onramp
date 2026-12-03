@@ -1,0 +1,14 @@
+---
+
+- name: verify helm prerequisites for ims
+  import_role:
+    name: preflight
+    tasks_from: helm.yml
+
+- name: install ims
+  import_tasks: roles/ims/tasks/install.yml
+  tags: install
+
+- name: uninstall ims
+  import_tasks: roles/ims/tasks/uninstall.yml
+  tags: uninstall

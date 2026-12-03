@@ -67,7 +67,7 @@ _DNN = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A
 _DNN_OI = re.compile(r"\.(nid[0-9a-f]{11}\.)?mnc[0-9]{3}\.mcc[0-9]{3}\.gprs\Z", re.IGNORECASE)
 _DNN_NI_MAX_OCTETS = 63
 _DNN_NI_RESERVED_PREFIXES = ("rac", "lac", "sgsn", "rnc")
-# The IMS profile (core.ims.ue_ip_pool_ims, rendered by sdcore-5g-values-ims.yaml)
+# The IMS profile (core.ims.ue_ip_pool_ims, rendered by sdcore-5g-values.yaml)
 # gives the built-in UPF a second pool and subscriber IP domain for this DNN.
 _IMS_DNN = "ims"
 # Host index of a UPF's address within its network when not configured. The
@@ -461,6 +461,18 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
     return {"networks": networks, "instances": instances}
 
 
+def network_prefix(value):
+    """The network of an IPv4 address or CIDR, as address/prefix: 192.168.200.7/24 -> 192.168.200.0/24.
+
+    Stands in for ansible.utils.ipaddr('network/prefix'), which needs the netaddr Python
+    library on the controller; this one only needs the standard library.
+    """
+    try:
+        return str(ipaddress.IPv4Interface(str(value)).network)
+    except (ipaddress.AddressValueError, ipaddress.NetmaskValueError, ValueError) as exc:
+        raise AnsibleFilterError("%r is not an IPv4 address or network (%s)" % (value, exc))
+
+
 class FilterModule(object):
     def filters(self):
-        return {"resolve_upf_networks": resolve_upf_networks}
+        return {"resolve_upf_networks": resolve_upf_networks, "network_prefix": network_prefix}

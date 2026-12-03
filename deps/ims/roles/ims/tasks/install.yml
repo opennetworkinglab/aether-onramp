@@ -1,0 +1,360 @@
+---
+
+- name: verify core.ims is set
+  ansible.builtin.assert:
+    that:
+      - core.ims is defined
+      - core.ims.pcscf_ip is defined
+      - core.ims.pcscf_ip | length > 0
+    fail_msg: >-
+      core.ims.pcscf_ip must be set to the address of the node that runs the
+      P-CSCF and RTPengine: the SMF gives it to the UEs as their P-CSCF. Use
+      the vars/main-ims.yml blueprint.
+    quiet: true
+  when: inventory_hostname in groups['master_nodes']
+
+- name: install kubernetes.core python prerequisite for ims
+  import_role:
+    name: preflight
+    tasks_from: python_kubernetes.yml
+
+- name: bootstrap and verify kubeconfig for ims install
+  import_role:
+    name: preflight
+    tasks_from: bootstrap_kubeconfig.yml
+  vars:
+    kubeconfig_component_name: IMS install
+    kubeconfig_help_text: >-
+      Run the k8s provisioning flow and install the 5GC core first, or set
+      kubeconfig_source to a valid cluster kubeconfig path on the target host.
+
+# The P-CSCF asks the AF for QoS, and finds it by name in the namespace of the
+# core: without the core there is nothing to talk to.
+- name: check for the AF of the SD-Core
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    namespace: aether-5gc
+    name: af
+  register: ims_af_service
+  when: inventory_hostname in groups['master_nodes']
+
+- name: fail when the AF of the SD-Core is not deployed
+  ansible.builtin.fail:
+    msg: >-
+      Service af was not found in namespace aether-5gc. Install the 5GC core
+      with the IMS blueprint first (make aether-5gc-install); the AF is part
+      of the 5g-control-plane chart (config.af.deploy).
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - ims_af_service.resources | length == 0
+
+# ---- the chart ----
+
+- name: derive the location of the ims chart
+  ansible.builtin.set_fact:
+    ims_chart_root: "{{ ims.helm.chart_ref | regex_replace('^(.*)/.*$', '\\1') }}"
+    ims_chart_path: "/tmp/ims-helm-charts/{{ ims.helm.chart_ref | regex_replace('^.*/(.*)$', '\\1') }}"
+  when: inventory_hostname in groups['master_nodes'] and ims.helm.local_charts
+
+- name: copy the local ims chart to /tmp/ims-helm-charts
+  # Packaged on the controller, without the git metadata, and unpacked on the
+  # master node, as the core role does for the sd-core charts.
+  block:
+    - name: create local archive path for the ims chart
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .tar.gz
+      register: ims_chart_archive
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: archive the ims chart without git metadata
+      ansible.builtin.archive:
+        path: "{{ ims_chart_root }}/"
+        dest: "{{ ims_chart_archive.path }}"
+        format: gz
+        exclude_path:
+          - "{{ ims_chart_root }}/.git"
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: publish the ims chart archive path
+      ansible.builtin.set_fact:
+        ims_chart_archive_path: "{{ ims_chart_archive.path }}"
+      delegate_to: localhost
+      delegate_facts: true
+      become: false
+      run_once: true
+
+    - name: remove remote ims chart staging directory
+      ansible.builtin.file:
+        path: /tmp/ims-helm-charts
+        state: absent
+
+    - name: create remote ims chart staging directory
+      ansible.builtin.file:
+        path: /tmp/ims-helm-charts
+        state: directory
+        mode: "0755"
+
+    - name: unpack the ims chart to /tmp/ims-helm-charts
+      ansible.builtin.unarchive:
+        src: "{{ hostvars['localhost'].ims_chart_archive_path }}"
+        dest: /tmp/ims-helm-charts/
+
+  always:
+    - name: remove local ims chart archive
+      ansible.builtin.file:
+        path: "{{ ims_chart_archive.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      run_once: true
+      when:
+        - ims_chart_archive is defined
+        - ims_chart_archive.path is defined
+  when: inventory_hostname in groups['master_nodes'] and ims.helm.local_charts
+
+# ---- the namespace ----
+
+# RTPengine runs privileged and, like the P-CSCF, in the node's network, which
+# the default Pod Security level of a namespace may refuse.
+- name: create the ims namespace
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ ims.namespace }}"
+        labels:
+          pod-security.kubernetes.io/enforce: privileged
+  when: inventory_hostname in groups['master_nodes']
+
+# ---- the address of the IMS DNS ----
+
+# Every IMS pod uses the IMS DNS as its resolver and needs its address when it
+# is created, so the Service has a fixed one. Keep the one a previous install
+# gave it; otherwise take the first free address from .250 down in the
+# network of the cluster's Service addresses (the one of Service kubernetes).
+- name: look for an existing IMS DNS Service
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    namespace: "{{ ims.namespace }}"
+    name: dns
+  register: ims_dns_service
+  when: inventory_hostname in groups['master_nodes']
+
+- name: list the Service addresses in use
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+  register: ims_all_services
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - ims.dns.cluster_ip | default('') | length == 0
+    - ims_dns_service.resources | length == 0
+
+- name: choose the address of the IMS DNS Service
+  ansible.builtin.set_fact:
+    ims_dns_cluster_ip: >-
+      {%- if ims.dns.cluster_ip | default('') | length > 0 -%}
+      {{ ims.dns.cluster_ip }}
+      {%- elif ims_dns_service.resources | length > 0 -%}
+      {{ ims_dns_service.resources[0].spec.clusterIP }}
+      {%- else -%}
+      {%- set anchor = (ims_all_services.resources | selectattr('metadata.name', 'equalto', 'kubernetes')
+                        | map(attribute='spec.clusterIP') | first) -%}
+      {%- set net = anchor.split('.')[:3] | join('.') -%}
+      {%- set used = ims_all_services.resources | map(attribute='spec.clusterIPs') | select('defined') | select('iterable') | flatten -%}
+      {%- set free = range(250, 99, -1) | map('string') | map('regex_replace', '^', net ~ '.') | reject('in', used) | list -%}
+      {{ free | first }}
+      {%- endif -%}
+  when: inventory_hostname in groups['master_nodes']
+
+- name: show the address of the IMS DNS Service
+  ansible.builtin.debug:
+    var: ims_dns_cluster_ip
+  when: inventory_hostname in groups['master_nodes']
+
+# ---- the release ----
+
+# ---- the subscribers ----
+
+# simapp provisions the SD-Core from the ranges of omec-sub-provision in the
+# values file the core was installed with; the IMS takes the same ranges. A
+# range of subscribers gives the IMSIs and the keys, and the device group that
+# holds the IMSIs gives the MSISDNs.
+#
+# The same file gives the PLMN of the core, from which the IMS domain is built.
+- name: read the values the core was installed with
+  ansible.builtin.slurp:
+    src: /tmp/sdcore-5g-values.yaml
+  register: ims_core_values
+  failed_when: false
+  when: inventory_hostname in groups['master_nodes']
+
+# ---- the PLMN of the IMS domain ----
+
+# A UE builds its IMS domain, ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org, from the
+# PLMN of its IMSI, so the IMS has to serve the PLMN of the core. Unless
+# ims.mcc and ims.mnc are set, take it from the network slices of simapp.
+- name: list the PLMNs of the core
+  ansible.builtin.set_fact:
+    ims_core_plmns: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- if ims_core_values.content is defined -%}
+      {%- set simapp = (ims_core_values.content | b64decode | from_yaml)['omec-sub-provision'].config.simapp.cfgFiles['simapp.yaml'].configuration -%}
+      {%- for slice in simapp['network-slices'] | default([]) -%}
+      {%- set plmn = {'mcc': slice['site-info'].plmn.mcc | string, 'mnc': slice['site-info'].plmn.mnc | string} -%}
+      {%- if plmn not in ns.out -%}{%- set _ = ns.out.append(plmn) -%}{%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {{ ns.out | to_json }}
+  when: inventory_hostname in groups['master_nodes']
+
+- name: choose the PLMN of the IMS domain
+  ansible.builtin.set_fact:
+    ims_mcc: "{{ ims.mcc | default('', true) | string if ims.mcc | default('', true) | string | length > 0 else (ims_core_plmns | from_json | map(attribute='mcc') | first | default('')) }}"
+    ims_mnc: "{{ ims.mnc | default('', true) | string if ims.mnc | default('', true) | string | length > 0 else (ims_core_plmns | from_json | map(attribute='mnc') | first | default('')) }}"
+  when: inventory_hostname in groups['master_nodes']
+
+- name: verify the PLMN of the IMS domain
+  ansible.builtin.assert:
+    that:
+      - ims_mcc is match('^[0-9]{3}$')
+      - ims_mnc is match('^[0-9]{2,3}$')
+      - (ims.mcc | default('', true) | string | length > 0) == (ims.mnc | default('', true) | string | length > 0)
+      - (ims.mcc | default('', true) | string | length > 0) or (ims_core_plmns | from_json | length == 1)
+      - >-
+        (ims_core_plmns | from_json | length == 0)
+        or (dict(mcc=ims_mcc, mnc=ims_mnc) in (ims_core_plmns | from_json))
+    fail_msg: >-
+      The IMS domain is built from ims.mcc and ims.mnc (now "{{ ims_mcc }}" and
+      "{{ ims_mnc }}"), which must be quoted strings of 3 and of 2 or 3 digits,
+      and must be a PLMN of the core: the UEs take their IMS domain from their
+      IMSI. PLMNs of the core: {{ ims_core_plmns | from_json | to_json }}.
+      Leave both empty to take the PLMN of the core, which needs
+      /tmp/sdcore-5g-values.yaml on {{ inventory_hostname }} (install the core
+      first) and only one PLMN there; otherwise set both.
+    quiet: true
+  when: inventory_hostname in groups['master_nodes']
+
+- name: fail when the values of the core are not there
+  ansible.builtin.fail:
+    msg: >-
+      ims.provisioning.from_simapp needs /tmp/sdcore-5g-values.yaml on
+      {{ inventory_hostname }}, which the core install writes. Install the core
+      first, or set ims.provisioning.from_simapp to false and list the
+      subscribers in ims.provisioning.subscribers.
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - ims.provisioning.enabled | bool
+    - ims.provisioning.from_simapp | bool
+    - ims_core_values.content is not defined
+
+- name: take the subscribers from simapp
+  ansible.builtin.set_fact:
+    ims_provision_subscribers: >-
+      {%- set simapp = (ims_core_values.content | b64decode | from_yaml)['omec-sub-provision'].config.simapp.cfgFiles['simapp.yaml'].configuration -%}
+      {%- set ns = namespace(out=[]) -%}
+      {%- for s in simapp.subscribers -%}
+      {%- set found = namespace(group=none) -%}
+      {%- for g in simapp['device-groups'] | default([]) if found.group is none
+            and g['imsi-start'] | string <= s['ueId-start'] | string and s['ueId-end'] | string <= g['imsi-end'] | string -%}
+      {%- set found.group = g -%}
+      {%- endfor -%}
+      {%- if found.group is none -%}
+      {{ ('no device group of simapp holds the IMSIs ' ~ s['ueId-start'] ~ '-' ~ s['ueId-end']) | mandatory }}
+      {%- endif -%}
+      {%- set width = (found.group['msisdn-start'] | regex_replace('^msisdn-', '')) | length -%}
+      {%- set first = (found.group['msisdn-start'] | regex_replace('^msisdn-', '')) | int
+                      + (s['ueId-start'] | int - found.group['imsi-start'] | int) -%}
+      {%- set _ = ns.out.append({
+            'imsiStart': s['ueId-start'] | string,
+            'imsiEnd': s['ueId-end'] | string,
+            'msisdnStart': ('%0' ~ width ~ 'd') | format(first),
+            'key': s['key'] | string,
+            'opc': s['opc'] | string,
+            'sqn': (s['sequenceNumber'] | string | int(0, 16))
+          }) -%}
+      {%- endfor -%}
+      {{ ns.out | to_json }}
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - ims.provisioning.enabled | bool
+    - ims.provisioning.from_simapp | bool
+
+- name: set the values of the ims chart
+  ansible.builtin.set_fact:
+    ims_helm_values: >-
+      {{
+        {
+          'pcscfIp': core.ims.pcscf_ip,
+          'mcc': ims_mcc,
+          'mnc': ims_mnc,
+          'af': {'host': ims.af.host, 'port': ims.af.port},
+          'dns': {'clusterIP': ims_dns_cluster_ip | trim},
+          'hostNodeSelector': ({'kubernetes.io/hostname': ims.host_node} if ims.host_node | default('') | length > 0 else {}),
+          'provisioning': ({
+            'enabled': true,
+            'subscribers': (ims_provision_subscribers | from_json if ims.provisioning.from_simapp | bool else ims.provisioning.subscribers)
+          } if ims.provisioning.enabled | bool else {'enabled': false})
+        } | combine(ims['values'] | default({}), recursive=True)
+      }}
+  when: inventory_hostname in groups['master_nodes']
+
+# JSON, which is YAML too, so that every string stays one: an IMSI such as
+# 001010100007899 would be read as a number from unquoted YAML.
+- name: write the values of the ims chart to /tmp/ims-values.yaml
+  ansible.builtin.copy:
+    dest: /tmp/ims-values.yaml
+    mode: "0600"
+    content: "{{ ims_helm_values | to_nice_json }}"
+  when: inventory_hostname in groups['master_nodes']
+
+- name: deploy ims
+  # Render helm-diff server-side so `lookup` works on upgrade (Helm 3.13+).
+  environment:
+    HELM_DIFF_USE_UPGRADE_DRY_RUN: "true"
+  kubernetes.core.helm:
+    update_repo_cache: "{{ (not ims.helm.local_charts) and not (ims.helm.chart_ref is match('^oci://')) }}"
+    name: ims
+    release_namespace: "{{ ims.namespace }}"
+    create_namespace: false
+    chart_ref: "{{ ims_chart_path if ims.helm.local_charts else ims.helm.chart_ref }}"
+    chart_version: "{{ omit if ims.helm.local_charts else (ims.helm.chart_version | default(omit, true)) }}"
+    values_files:
+      - /tmp/ims-values.yaml
+    wait: true
+    # MySQL starts the databases before the CSCFs; the first start is slow.
+    wait_timeout: "10m0s"
+    force: true
+  when: inventory_hostname in groups['master_nodes']
+
+- name: where the IMS is reached
+  ansible.builtin.debug:
+    msg: >-
+      IMS deployed in namespace {{ ims.namespace }}. P-CSCF (SIP) at
+      {{ core.ims.pcscf_ip }}:5060 on the node; N5 through
+      http://{{ ims.af.host }}:{{ ims.af.port }}/api/nf.
+      {% if ims_helm_values.provisioning.enabled | bool
+            and ims_helm_values.pyhss.deploy | default(true) | bool -%}
+      {%- set ranges = ims_helm_values.provisioning.subscribers -%}
+      {%- set ns = namespace(n=0) -%}
+      {%- for r in ranges -%}
+      {%- set ns.n = ns.n + (r.imsiEnd | int) - (r.imsiStart | int) + 1 -%}
+      {%- endfor -%}
+      {{ ns.n }} subscriber(s) in {{ ranges | length }} range(s) provisioned
+      in PyHSS {{ 'from simapp' if ims.provisioning.from_simapp | bool
+      else 'from ims.provisioning.subscribers' }} by the pyhss-provision Job
+      (kubectl -n {{ ims.namespace }} logs job/pyhss-provision).
+      {%- else -%}
+      Automatic provisioning is off: provision the subscribers through the
+      PyHSS API (Service pyhss, port 8080).
+      {%- endif %}
+  when: inventory_hostname in groups['master_nodes']
