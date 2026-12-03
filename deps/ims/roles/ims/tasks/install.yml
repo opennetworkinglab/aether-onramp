@@ -38,7 +38,7 @@
     that:
       - (ims['values'] | default({})).pcscfIp | default(core.ims.pcscf_ip, true) == core.ims.pcscf_ip
     fail_msg: >-
-      ims.values.pcscfIp ({{ (ims['values'] | default({})).pcscfIp }}) differs
+      ims.values.pcscfIp ({{ (ims['values'] | default({})).pcscfIp | default('') }}) differs
       from core.ims.pcscf_ip ({{ core.ims.pcscf_ip }}), the P-CSCF address the
       SMF gives to the UEs. Remove ims.values.pcscfIp and set core.ims.pcscf_ip
       instead (it is rendered into the core, so reinstall the core as well).
