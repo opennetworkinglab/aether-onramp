@@ -46,9 +46,9 @@ volume of MySQL, where PyHSS keeps the subscribers.
 With `ims.provisioning.enabled: true` (set in `main-ims.yml`) the install also provisions PyHSS, the HSS of the
 IMS, from the simapp configuration the core was installed with: the IMSI ranges and keys of `omec-sub-provision`,
 and for every IMSI the MSISDN its device group gives it: at the same position, when the group lists `imsis` and
-`msisdns`, or one by one from `msisdn-start` (to `msisdn-end`), when it gives `imsi-start` and `imsi-end`. An IMSI
-that no device group holds is not served by the core and is left out; one without an MSISDN stops the install. A UE is
-defined once, for the core and for the IMS.
+`msisdns`, or one by one from `msisdn-start` (to `msisdn-end`), when it gives `imsi-start` and `imsi-end`. Only the
+device groups a network slice names (`site-device-group`) count: an IMSI of no such group is not served by the core
+and is left out; one without an MSISDN stops the install. A UE is defined once, for the core and for the IMS.
 Install the core first, since the values file it writes is where the ranges are read. To list the ranges instead,
 set `ims.provisioning.from_simapp: false` and `ims.provisioning.subscribers`. A changed key is not updated in an
 existing subscriber; see `ims-helm-charts/README.md`.
@@ -57,17 +57,22 @@ existing subscriber; see `ims-helm-charts/README.md`.
 
 - Checks that the core is installed (Service `af` in `aether-5gc`).
 - Takes the PLMN of the IMS domain from the network slices of the core, unless `ims.mcc` and
-  `ims.mnc` are set, and checks that it is one of the core's.
+  `ims.mnc` (or `ims.values.mcc` and `ims.values.mnc`) are set, and checks that it is one of
+  the core's.
+- Checks that `ims.values.pcscfIp`, if set, is `core.ims.pcscf_ip`: the SMF gives that
+  address to the UEs as their P-CSCF.
 - Creates namespace `ims`, labelled to allow privileged pods: RTPengine runs privileged, as in
   the Compose file. The P-CSCF does not, and does not change the node's `ip_nonlocal_bind`
   sysctl, unless `ims.values.pcscf.nonlocalBind` is set.
-- Gives the IMS DNS Service a fixed address (`ims.dns.cluster_ip`). Every IMS pod uses
+- Gives the IMS DNS Service a fixed address (`ims.dns.cluster_ip`, or
+  `ims.values.dns.clusterIP`), which cannot change once the Service exists. Every IMS pod uses
   that DNS as its resolver, so its address has to be known when the pods are created.
   Empty (the default) keeps the one a previous install used, or has Kubernetes allocate
   one from the cluster's Service CIDR: the `dns` Service is created before the chart,
   with the ownership metadata of the release, and Helm adopts it.
 - Installs the chart with the values it derives from `core.ims` and `ims`; `ims.values`
-  adds or overrides any other value of the chart.
+  adds or overrides any other value of the chart. The values above are checked whichever
+  way they are given.
 
 ## Settings
 

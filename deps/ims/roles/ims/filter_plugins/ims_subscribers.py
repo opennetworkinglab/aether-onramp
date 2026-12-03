@@ -16,9 +16,10 @@ The chart takes ranges in which IMSI and MSISDN both grow by one, so every
 IMSI of a range of `subscribers` is paired with the MSISDN its device group
 gives it, and consecutive pairs of one range are merged.
 
-An IMSI that no device group holds is not served by the core (it is in no
-network slice) and is left out. An IMSI of a device group without an MSISDN
-for it is an error: the IMS identifies a subscriber by its MSISDN as well
+Only the device groups a network slice names (`network-slices[*]
+.site-device-group`) are read: the core serves the IMSIs of no other group,
+so those are left out, as is an IMSI that no such group holds. An IMSI of a
+served device group without an MSISDN for it is an error: the IMS identifies a subscriber by its MSISDN as well
 (the tel URI of its public user identity, TS 23.003 clause 13.4).
 """
 
@@ -55,13 +56,14 @@ def _step(start, offset):
 class _DeviceGroups(object):
     """The MSISDN every device group gives an IMSI."""
 
-    def __init__(self, groups):
+    def __init__(self, groups, served):
         self.listed = {}  # IMSI -> [(MSISDN or None, group)]
         self.ranges = []  # (first IMSI, last IMSI, MSISDN of the first, group)
-        for i, group in enumerate(groups or []):
-            name = group.get("name", "#%d" % i)
-            self._lists(group, name)
-            self._range(group, name)
+        for group in groups or []:
+            name = str(group.get("name", ""))
+            if name in served:
+                self._lists(group, name)
+                self._range(group, name)
 
     def _lists(self, group, name):
         path = "device-groups.%s" % name
@@ -124,7 +126,9 @@ def simapp_ims_subscribers(simapp):
     `configuration` of simapp.yaml."""
     if not isinstance(simapp, dict):
         _err("the configuration of simapp.yaml is not a mapping")
-    groups = _DeviceGroups(simapp.get("device-groups"))
+    served = {str(name) for sl in simapp.get("network-slices") or []
+              for name in sl.get("site-device-group") or []}
+    groups = _DeviceGroups(simapp.get("device-groups"), served)
     ranges = []
     for i, sub in enumerate(simapp.get("subscribers") or []):
         path = "subscribers[%d]" % i
@@ -158,7 +162,8 @@ def simapp_ims_subscribers(simapp):
             ranges.append(current)
 
     if not ranges:
-        _err("no IMSI of subscribers is in a device group, so there is no subscriber to provision")
+        _err("no IMSI of subscribers is in a device group of a network slice (site-device-group), "
+             "so there is no subscriber to provision")
     return ranges
 
 

@@ -43,7 +43,8 @@ ims:
     # Take the IMSI ranges and keys, and the MSISDNs of the device groups, from
     # the simapp configuration the core was installed with
     # (/tmp/sdcore-5g-values.yaml on the master node), so that a UE is defined
-    # once for the core and for the IMS.
+    # once for the core and for the IMS. Only the device groups of a network
+    # slice (site-device-group) are read.
     from_simapp: true
     # Used when from_simapp is false: ranges as in the chart's
     # provisioning.subscribers (imsiStart, imsiEnd, msisdnStart, key, opc, ...).

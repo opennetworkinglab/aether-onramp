@@ -13,6 +13,38 @@
     quiet: true
   when: inventory_hostname in groups['master_nodes']
 
+# ims.values is merged over the values this role derives, so a value of the
+# chart this role sets from a setting of its own (dns.clusterIP, mcc, mnc) may
+# be given either way: take whichever is set, the one of ims.values first, as
+# Helm would, and derive and check everything from that.
+- name: resolve the settings ims.values may override
+  ansible.builtin.set_fact:
+    ims_dns_cluster_ip_set: >-
+      {{ (ims['values'] | default({})).dns.clusterIP | default('', true)
+         or ims.dns.cluster_ip | default('', true) }}
+    ims_mcc_set: >-
+      {{ (ims['values'] | default({})).mcc | default('', true) | string
+         or ims.mcc | default('', true) | string }}
+    ims_mnc_set: >-
+      {{ (ims['values'] | default({})).mnc | default('', true) | string
+         or ims.mnc | default('', true) | string }}
+  when: inventory_hostname in groups['master_nodes']
+
+# The SMF gives core.ims.pcscf_ip to the UEs as their P-CSCF, in the extended
+# PCO of the PDU SESSION ESTABLISHMENT ACCEPT (TS 24.229 clause U.2.2.1, TS
+# 24.501 clause 6.4.1.3), so the P-CSCF must listen on that very address.
+- name: verify ims.values does not move the P-CSCF away from core.ims.pcscf_ip
+  ansible.builtin.assert:
+    that:
+      - (ims['values'] | default({})).pcscfIp | default(core.ims.pcscf_ip, true) == core.ims.pcscf_ip
+    fail_msg: >-
+      ims.values.pcscfIp ({{ (ims['values'] | default({})).pcscfIp }}) differs
+      from core.ims.pcscf_ip ({{ core.ims.pcscf_ip }}), the P-CSCF address the
+      SMF gives to the UEs. Remove ims.values.pcscfIp and set core.ims.pcscf_ip
+      instead (it is rendered into the core, so reinstall the core as well).
+    quiet: true
+  when: inventory_hostname in groups['master_nodes']
+
 - name: install kubernetes.core python prerequisite for ims
   import_role:
     name: preflight
@@ -137,8 +169,8 @@
 # ---- the address of the IMS DNS ----
 
 # Every IMS pod uses the IMS DNS as its resolver and needs its address when it
-# is created, so the Service has a fixed one: ims.dns.cluster_ip, else the one
-# a previous install gave it, else one Kubernetes allocates from the cluster's
+# is created, so the Service has a fixed one: ims.dns.cluster_ip (or
+# ims.values.dns.clusterIP), else the one a previous install gave it, else one Kubernetes allocates from the cluster's
 # Service CIDR (whatever its size, failing when it is exhausted). For that the
 # Service is created ahead of the chart, without an address, and with the
 # ownership metadata of the release, so that Helm adopts it.
@@ -150,6 +182,24 @@
     name: dns
   register: ims_dns_service
   when: inventory_hostname in groups['master_nodes']
+
+# The address of a Service cannot change: a different one would make the
+# upgrade fail half way.
+- name: verify the address of the IMS DNS Service is the one it already has
+  ansible.builtin.assert:
+    that:
+      - ims_dns_cluster_ip_set | trim == ims_dns_service.resources[0].spec.clusterIP
+    fail_msg: >-
+      The IMS DNS Service already has address
+      {{ ims_dns_service.resources[0].spec.clusterIP }}, and the address of a
+      Service cannot change; ims.dns.cluster_ip (or ims.values.dns.clusterIP)
+      is {{ ims_dns_cluster_ip_set | trim }}. Leave it empty to keep the
+      current one, or run make aether-ims-uninstall first.
+    quiet: true
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - ims_dns_cluster_ip_set | trim | length > 0
+    - ims_dns_service.resources | length > 0
 
 - name: have Kubernetes allocate the address of the IMS DNS Service
   kubernetes.core.k8s:
@@ -180,15 +230,15 @@
   register: ims_dns_allocated
   when:
     - inventory_hostname in groups['master_nodes']
-    - ims.dns.cluster_ip | default('') | length == 0
+    - ims_dns_cluster_ip_set | trim | length == 0
     - ims_dns_service.resources | length == 0
     - (ims['values'] | default({})).dns.deploy | default(true) | bool
 
 - name: choose the address of the IMS DNS Service
   ansible.builtin.set_fact:
     ims_dns_cluster_ip: >-
-      {%- if ims.dns.cluster_ip | default('') | length > 0 -%}
-      {{ ims.dns.cluster_ip }}
+      {%- if ims_dns_cluster_ip_set | trim | length > 0 -%}
+      {{ ims_dns_cluster_ip_set | trim }}
       {%- elif ims_dns_service.resources | length > 0 -%}
       {{ ims_dns_service.resources[0].spec.clusterIP }}
       {%- elif ims_dns_allocated.result is defined -%}
@@ -223,7 +273,8 @@
 
 # A UE builds its IMS domain, ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org, from the
 # PLMN of its IMSI, so the IMS has to serve the PLMN of the core. Unless
-# ims.mcc and ims.mnc are set, take it from the network slices of simapp.
+# ims.mcc and ims.mnc (or ims.values.mcc and ims.values.mnc) are set, take it
+# from the network slices of simapp.
 - name: list the PLMNs of the core
   ansible.builtin.set_fact:
     ims_core_plmns: >-
@@ -240,8 +291,8 @@
 
 - name: choose the PLMN of the IMS domain
   ansible.builtin.set_fact:
-    ims_mcc: "{{ ims.mcc | default('', true) | string if ims.mcc | default('', true) | string | length > 0 else (ims_core_plmns | from_json | map(attribute='mcc') | first | default('')) }}"
-    ims_mnc: "{{ ims.mnc | default('', true) | string if ims.mnc | default('', true) | string | length > 0 else (ims_core_plmns | from_json | map(attribute='mnc') | first | default('')) }}"
+    ims_mcc: "{{ ims_mcc_set | trim if ims_mcc_set | trim | length > 0 else (ims_core_plmns | from_json | map(attribute='mcc') | first | default('')) }}"
+    ims_mnc: "{{ ims_mnc_set | trim if ims_mnc_set | trim | length > 0 else (ims_core_plmns | from_json | map(attribute='mnc') | first | default('')) }}"
   when: inventory_hostname in groups['master_nodes']
 
 - name: verify the PLMN of the IMS domain
@@ -249,14 +300,15 @@
     that:
       - ims_mcc is match('^[0-9]{3}$')
       - ims_mnc is match('^[0-9]{2,3}$')
-      - (ims.mcc | default('', true) | string | length > 0) == (ims.mnc | default('', true) | string | length > 0)
-      - (ims.mcc | default('', true) | string | length > 0) or (ims_core_plmns | from_json | length == 1)
+      - (ims_mcc_set | trim | length > 0) == (ims_mnc_set | trim | length > 0)
+      - (ims_mcc_set | trim | length > 0) or (ims_core_plmns | from_json | length == 1)
       - >-
         (ims_core_plmns | from_json | length == 0)
         or (dict(mcc=ims_mcc, mnc=ims_mnc) in (ims_core_plmns | from_json))
     fail_msg: >-
-      The IMS domain is built from ims.mcc and ims.mnc (now "{{ ims_mcc }}" and
-      "{{ ims_mnc }}"), which must be quoted strings of 3 and of 2 or 3 digits,
+      The IMS domain is built from ims.mcc and ims.mnc, or ims.values.mcc and
+      ims.values.mnc (now "{{ ims_mcc }}" and "{{ ims_mnc }}"), which must be
+      quoted strings of 3 and of 2 or 3 digits,
       and must be a PLMN of the core: the UEs take their IMS domain from their
       IMSI. PLMNs of the core: {{ ims_core_plmns | from_json | to_json }}.
       Leave both empty to take the PLMN of the core, which needs
