@@ -60,7 +60,7 @@ Example defaults:
 ocudu:
    docker:
       container:
-         gnb_image: aetherproject/ocudu:rel-1.0.0
+         gnb_image: aetherproject/ocudu:rel-1.1.0
          ue_image: aetherproject/srsran-ue:rel-1.0.0
       network:
          name: host
