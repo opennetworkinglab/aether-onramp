@@ -128,7 +128,7 @@ defaults:
   docker:
     container:
       gnb_image: aetherproject/ocudu:rel-1.1.0
-      ue_image: aetherproject/srsran-ue:rel-1.0.0
+      ue_image: aetherproject/srsran-ue:rel-1.1.0
     preflight:
       enabled: true
       min_cpus: 4

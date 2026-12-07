@@ -50,7 +50,7 @@ ims:
   helm:
     local_charts: false      # set chart_ref to local path name if true
     chart_ref: oci://ghcr.io/opennetworkinglab/ims
-    chart_version: 0.0.3
+    chart_version: 0.0.4
   # The IMS domain takes the PLMN of the core (the network slices of
   # sdcore-5g-values.yaml); set ims.mcc and ims.mnc only to choose among several.
 
