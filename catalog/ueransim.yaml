@@ -78,7 +78,7 @@ schema:
 defaults:
   docker:
     container:
-      image: aetherproject/ueransim:rel-1.0.0
+      image: aetherproject/ueransim:rel-1.1.0
       name: ueransim
     network:
       name: host

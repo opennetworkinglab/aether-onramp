@@ -29,7 +29,7 @@ core:
   helm:
     local_charts: false      # set chart_ref to local path name if true
     chart_ref: oci://ghcr.io/omec-project/sd-core
-    chart_version: 6.1.5
+    chart_version: 6.1.6
   upf:
     mode: af_packet      # Options: af_packet or dpdk
     instances:
@@ -41,7 +41,7 @@ core:
 ueransim:
   docker:
     container:
-      image: aetherproject/ueransim:rel-1.0.0
+      image: aetherproject/ueransim:rel-1.1.0
       name: ueransim
     network:
       name: host
