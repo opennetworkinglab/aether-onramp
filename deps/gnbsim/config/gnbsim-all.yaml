@@ -19,7 +19,7 @@ configuration:
     port: 8080
   gnbs:            # Pool of gNBs
     gnb1:
-      n2IpAddr:          # N2 IPaddr to connect to AMF
+      n2IpAddr: "{{ container_ip }}"          # N2 IPaddr to connect to AMF
       n2Port: 9487        # N2 Port to connect to AMF
       n3IpAddr: "{{ container_ip }}"    # N3 IPaddr to connect to UPF
       #n3IpAddr: "POD_IP"      # Use when in singleInterface mode
