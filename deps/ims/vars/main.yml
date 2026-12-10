@@ -15,7 +15,7 @@ ims:
     # that holds it is copied to the master node.
     local_charts: false
     chart_ref: oci://ghcr.io/opennetworkinglab/ims
-    chart_version: 0.0.3         # Used only when local_charts is false
+    chart_version: 0.0.5         # Used only when local_charts is false
 
   # PLMN of the IMS domain, ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org. Empty (the
   # default) takes the PLMN of the network slices of the core, which the UEs
@@ -36,6 +36,22 @@ ims:
   # Node (kubernetes.io/hostname) that runs the P-CSCF and RTPengine, the
   # node whose address is core.ims.pcscf_ip. Empty on a single node cluster.
   host_node: ""
+
+  # securityContext of every IMS container (the chart's securityContext, chart
+  # 0.0.5 or later). Where the node's AppArmor keeps a container from
+  # signalling its own processes (seen on Ubuntu 26.04 with containerd 2.3),
+  # MySQL crash loops with "pkill: killing pid ... failed: Permission denied"
+  # and "A mysqld process already exists", and PyHSS, the CSCFs and the SMSC
+  # with it. Empty (null, the default) runs the containers unconfined by
+  # AppArmor when a node that can run them (ims.host_node, or else any node of
+  # the cluster) is Ubuntu 26.04 or later, and leaves them as they are
+  # otherwise:
+  #   security_context:
+  #     appArmorProfile:
+  #       type: Unconfined
+  # {} keeps the node's AppArmor profile everywhere; any other value is used
+  # as given. For a single component use ims.values.<component>.securityContext.
+  security_context:
 
   # Subscribers of the IMS, provisioned in PyHSS (the HSS) after the install.
   provisioning:
