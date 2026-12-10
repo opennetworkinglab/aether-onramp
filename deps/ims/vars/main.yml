@@ -15,7 +15,7 @@ ims:
     # that holds it is copied to the master node.
     local_charts: false
     chart_ref: oci://ghcr.io/opennetworkinglab/ims
-    chart_version: 0.0.5         # Used only when local_charts is false
+    chart_version: 0.0.6         # Used only when local_charts is false
 
   # PLMN of the IMS domain, ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org. Empty (the
   # default) takes the PLMN of the network slices of the core, which the UEs
