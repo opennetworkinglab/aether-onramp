@@ -343,6 +343,49 @@
     - ims.provisioning.enabled | bool
     - ims.provisioning.from_simapp | bool
 
+# On Ubuntu 26.04 (containerd 2.3) the node's AppArmor keeps a container from
+# signalling its own processes, and MySQL crash loops with "pkill: ...
+# Permission denied" and "A mysqld process already exists". Unless
+# ims.security_context is set ({} keeps AppArmor there too), run the IMS
+# containers unconfined by AppArmor when any node of the cluster is Ubuntu
+# 26.04 or later. Every node counts, even with ims.host_node set: that pins
+# only the P-CSCF and RTPengine, and MySQL and the other components may be
+# scheduled on any node. The nodes are those Kubernetes lists, which an
+# existing cluster (kubeconfig_source) may have outside the inventory; their
+# osImage is the PRETTY_NAME of /etc/os-release ("Ubuntu 26.04 LTS"), which an
+# Ubuntu development release gives without a version (it is newer than any
+# released one). The facts of the inventory nodes are checked as well.
+- name: list the nodes of the cluster for the ims
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+  register: ims_cluster_nodes
+  when:
+    - inventory_hostname in groups['master_nodes']
+    - ims.security_context | default(none) is none
+
+- name: choose the securityContext of the ims containers
+  vars:
+    ims_os_images: >-
+      {{ ims_cluster_nodes.resources | default([])
+         | map(attribute='status.nodeInfo.osImage', default='') | list }}
+    ims_inventory_nodes: "{{ (groups['master_nodes'] | default([])) + (groups['worker_nodes'] | default([])) }}"
+    ims_apparmor_affected: >-
+      {{ (ims_os_images | select('match', '^Ubuntu [0-9]+\.[0-9]+')
+            | map('regex_replace', '^Ubuntu ([0-9]+\.[0-9]+).*$', '\1')
+            | select('version', '26.04', '>=') | list | length > 0)
+         or (ims_os_images | select('match', '^Ubuntu ') | reject('match', '^Ubuntu [0-9]') | list | length > 0)
+         or (ims_inventory_nodes | map('extract', hostvars)
+            | selectattr('ansible_distribution', 'defined')
+            | selectattr('ansible_distribution', 'equalto', 'Ubuntu')
+            | map(attribute='ansible_distribution_version')
+            | select('version', '26.04', '>=') | list | length > 0) }}
+  ansible.builtin.set_fact:
+    ims_security_context: >-
+      {{ ims.security_context if ims.security_context | default(none) is not none
+         else ({'appArmorProfile': {'type': 'Unconfined'}} if ims_apparmor_affected | bool else {}) }}
+  when: inventory_hostname in groups['master_nodes']
+
 - name: set the values of the ims chart
   ansible.builtin.set_fact:
     ims_helm_values: >-
@@ -354,6 +397,7 @@
           'af': {'host': ims.af.host, 'port': ims.af.port},
           'dns': {'clusterIP': ims_dns_cluster_ip | trim},
           'hostNodeSelector': ({'kubernetes.io/hostname': ims.host_node} if ims.host_node | default('') | length > 0 else {}),
+          'securityContext': ims_security_context,
           'provisioning': ({
             'enabled': true,
             'subscribers': (ims_provision_subscribers | from_json if ims.provisioning.from_simapp | bool else ims.provisioning.subscribers)

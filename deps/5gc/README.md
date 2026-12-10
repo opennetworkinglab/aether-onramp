@@ -111,6 +111,10 @@ deployed with the core and always exists. Every other instance is deployed by
 `make 5gc-upf-install` as
 its own `bess-upf` release in namespace `aether-upf-<name>`, together with a
 unit (`aether-upf-<name>-routes.service`) carrying its UE pool route and NAT.
+Like the built-in UPF, it runs on the node labelled
+`node-role.aetherproject.org/upf=true` (the master), whose interfaces and
+addresses its networks and routes are built from; on a cluster not provisioned
+by OnRamp, give that label to the node the playbook runs on as master.
 `make aether-add-upfs` first runs `5gc-router-install`, which builds any
 network the new instance needs; `make aether-remove-upfs` removes the
 configured additional releases and their units. To drop an instance for good,

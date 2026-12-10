@@ -6,6 +6,12 @@
 # Override values for omec-user-plane Helm Chart
 # https://github.com/omec-project/sdcore-helm-charts/blob/main/bess-upf/values.yaml
 enable: true
+# Schedule the UPF on the node labelled node-role.aetherproject.org/upf=true
+# (the master), as the built-in UPF is: its routes below, the interfaces its
+# networks attach to and its route and NAT unit all come from that node, where
+# these values are rendered.
+nodeSelectors:
+  enabled: true
 resources:
   enabled: false
 # images:
@@ -24,6 +30,14 @@ config:
     routes:
       - to: {{ ansible_default_ipv4.address }}
         via: 169.254.1.1
+{# The node reaches its pods from its node-ip (ansible_host, as in the rke2 config), which can differ from
+   the default-route address. Without this route the replies to it, such as the bessd liveness probe, would
+   follow the ran_subnet route into the access network whenever ran_subnet holds the node-ip. #}
+{% set upf_node_ip = ansible_host | default('', true) | string %}
+{% if upf_node_ip is match('^[0-9]+(\\.[0-9]+){3}$') and not upf_node_ip.startswith('127.') and upf_node_ip != ansible_default_ipv4.address %}
+      - to: {{ upf_node_ip }}
+        via: 169.254.1.1
+{% endif %}
     ran:
       subnet: {{ upf.access.ran_subnet }} # Subnet for the gNB network
     access:

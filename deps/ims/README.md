@@ -31,7 +31,7 @@ and needs the PCF's `Npcf_PolicyAuthorization` (N5) from outside the cluster.
      gives this address to the UEs as the P-CSCF.
    - `core.ims.ue_ip_pool_ims`: the UE addresses of the `ims` DNN. The core router role
      adds the route to it.
-   - `ims.helm.chart_version`: the version of the published `ims` chart (`0.0.3` by
+   - `ims.helm.chart_version`: the version of the published `ims` chart (`0.0.5` by
      default). To use a local copy of the chart instead (development, or an airgapped
      site), set `ims.helm.local_charts: true` and `ims.helm.chart_ref` to its path on
      the host that runs Ansible.
@@ -80,5 +80,10 @@ See `vars/main.yml`. The ones to know: `ims.mcc`/`ims.mnc` (the PLMN of the IMS 
 `ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org`; empty takes the PLMN of the core's network slices, and a
 set value has to be one of them),
 `ims.host_node` (pins the P-CSCF and RTPengine to a node on a multi-node cluster),
+`ims.security_context` (the `securityContext` of every IMS container, chart 0.0.5 or later; empty, the
+default, sets `appArmorProfile: {type: Unconfined}` when any Node of the cluster, in the inventory or not,
+is Ubuntu 26.04 or later (not only `ims.host_node`, which does not pin MySQL), where the node's AppArmor
+keeps a container from signalling its own processes and MySQL crash loops with "pkill: ... Permission denied" and "A mysqld process already exists"; `{}` keeps the AppArmor profile,
+any other value is used as given),
 `ims.helm.chart_ref` and `ims.helm.chart_version` (the published chart), or
 `ims.helm.local_charts: true` with `ims.helm.chart_ref` set to a local copy.

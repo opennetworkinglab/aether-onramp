@@ -29,7 +29,7 @@ core:
   helm:
     local_charts: false      # set chart_ref to local path name if true
     chart_ref: oci://ghcr.io/omec-project/sd-core
-    chart_version: 6.1.6
+    chart_version: 6.1.7
   upf:
     mode: af_packet      # Options: af_packet or dpdk
     instances:
@@ -50,9 +50,13 @@ ims:
   helm:
     local_charts: false      # set chart_ref to local path name if true
     chart_ref: oci://ghcr.io/opennetworkinglab/ims
-    chart_version: 0.0.4
+    chart_version: 0.0.5
   # The IMS domain takes the PLMN of the core (the network slices of
   # sdcore-5g-values.yaml); set ims.mcc and ims.mnc only to choose among several.
+  # On Ubuntu 26.04 or later the IMS containers run unconfined by AppArmor
+  # (MySQL otherwise crash loops with "pkill: ... Permission denied"); set
+  # ims.security_context to choose their securityContext yourself, {} to keep
+  # the node's AppArmor profile (see deps/ims/vars/main.yml).
 
 gnbsim:
   docker:
