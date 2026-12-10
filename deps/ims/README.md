@@ -81,9 +81,9 @@ See `vars/main.yml`. The ones to know: `ims.mcc`/`ims.mnc` (the PLMN of the IMS 
 set value has to be one of them),
 `ims.host_node` (pins the P-CSCF and RTPengine to a node on a multi-node cluster),
 `ims.security_context` (the `securityContext` of every IMS container, chart 0.0.5 or later; empty, the
-default, sets `appArmorProfile: {type: Unconfined}` when a node that can run the IMS is Ubuntu 26.04 or
-later, where the node's AppArmor keeps a container from signalling its own processes and MySQL crash loops
-with "pkill: ... Permission denied" and "A mysqld process already exists"; `{}` keeps the AppArmor profile,
+default, sets `appArmorProfile: {type: Unconfined}` when any Node of the cluster, in the inventory or not,
+is Ubuntu 26.04 or later (not only `ims.host_node`, which does not pin MySQL), where the node's AppArmor
+keeps a container from signalling its own processes and MySQL crash loops with "pkill: ... Permission denied" and "A mysqld process already exists"; `{}` keeps the AppArmor profile,
 any other value is used as given),
 `ims.helm.chart_ref` and `ims.helm.chart_version` (the published chart), or
 `ims.helm.local_charts: true` with `ims.helm.chart_ref` set to a local copy.

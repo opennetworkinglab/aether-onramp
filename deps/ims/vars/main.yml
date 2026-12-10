@@ -43,9 +43,9 @@ ims:
   # MySQL crash loops with "pkill: killing pid ... failed: Permission denied"
   # and "A mysqld process already exists", and PyHSS, the CSCFs and the SMSC
   # with it. Empty (null, the default) runs the containers unconfined by
-  # AppArmor when a node that can run them (ims.host_node, or else any node of
-  # the cluster) is Ubuntu 26.04 or later, and leaves them as they are
-  # otherwise:
+  # AppArmor when any node of the cluster (every Node of Kubernetes, in the
+  # inventory or not, as MySQL is not pinned by ims.host_node) is Ubuntu 26.04
+  # or later, and leaves them as they are otherwise:
   #   security_context:
   #     appArmorProfile:
   #       type: Unconfined

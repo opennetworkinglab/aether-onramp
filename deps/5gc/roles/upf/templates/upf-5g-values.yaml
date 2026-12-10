@@ -6,6 +6,12 @@
 # Override values for omec-user-plane Helm Chart
 # https://github.com/omec-project/sdcore-helm-charts/blob/main/bess-upf/values.yaml
 enable: true
+# Schedule the UPF on the node labelled node-role.aetherproject.org/upf=true
+# (the master), as the built-in UPF is: its routes below, the interfaces its
+# networks attach to and its route and NAT unit all come from that node, where
+# these values are rendered.
+nodeSelectors:
+  enabled: true
 resources:
   enabled: false
 # images:
