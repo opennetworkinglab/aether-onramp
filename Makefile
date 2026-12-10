@@ -1,6 +1,6 @@
 #### Variables ####
 
-export ROOT_DIR ?= $(PWD)
+export ROOT_DIR ?= $(CURDIR)
 export AETHER_ROOT_DIR ?= $(ROOT_DIR)
 
 export SDRAN_ROOT_DIR ?= $(AETHER_ROOT_DIR)/deps/sdran
