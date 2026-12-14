@@ -122,7 +122,20 @@ schema:
                 description: RU fronthaul MAC address rendered into the DPDK gNB config
               isolated_cpus:
                 type: string
-                description: CPU range reserved for DPDK and gNB execution on this host
+                description: CPUs reserved for DPDK and gNB execution on this host, as a Linux CPU list (e.g. 3-23 or 28-33,84-89)
+              cpu_pinning:
+                type: object
+                description: Optional overrides for the gNB thread pinning; each value must lie inside isolated_cpus, and anything left out is derived from it
+                properties:
+                  ofh_timing_cpu:
+                    type: integer
+                    description: CPU for the Open Fronthaul timing thread (busy-waits)
+                  ofh_txrx_cpu:
+                    type: string
+                    description: CPU list for the Open Fronthaul TX/RX thread (DPDK lcore 1)
+                  du_high_cpus:
+                    type: string
+                    description: CPU list for the DU-high worker pool
 
 defaults:
   docker:
