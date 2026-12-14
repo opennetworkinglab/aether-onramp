@@ -69,7 +69,8 @@ cell_cfg:
 
 hal:
 {% if ofh_timing_cpu is defined %}
-  eal_args: "--lcores 0@{{ ofh_timing_cpu }},1@{{ ofh_txrx_cpu }}"
+{# A CPU list (more than one TX/RX CPU) is an lcore group: 1@(5,7) #}
+  eal_args: "--lcores 0@{{ ofh_timing_cpu }},1@{{ ofh_txrx_cpu if (ofh_txrx_cpu | string) is match('^[0-9]+$') else '(' ~ ofh_txrx_cpu ~ ')' }}"
 
 expert_execution:
   threads:

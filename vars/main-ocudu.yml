@@ -58,7 +58,11 @@ ocudu:
         vf_bdf: "0000:51:19.0"
         du_mac_addr: "00:33:22:33:00:11"
         ru_mac_addr: "70:b3:d5:e1:5e:7e" # Benetel RU fronthaul port MAC
-        isolated_cpus: "3-15"            # CPU range to isolate for DPDK
+        isolated_cpus: "3-15"            # CPUs to isolate for DPDK, as a CPU list (e.g. "3-15" or "28-33,84-89")
+        # cpu_pinning:                   # optional; derived from isolated_cpus when left out
+        #   ofh_timing_cpu: 3            # OFH timing thread (busy-waits on one CPU)
+        #   ofh_txrx_cpu: "4"            # OFH TX/RX thread
+        #   du_high_cpus: "5-15"         # DU-high worker pool
 
 amp:
   monitor_dashboard: "deps/amp/roles/monitor-load/templates/5g-monitoring"

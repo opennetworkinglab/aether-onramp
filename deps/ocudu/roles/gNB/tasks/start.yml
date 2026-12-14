@@ -92,19 +92,57 @@
     isolated_cpus: "{{ server_dpdk.isolated_cpus | default(((ocudu.dpdk | default({})).isolated_cpus | default('3-23')), true) }}"
   when: inventory_hostname in groups['ocudu_nodes']
 
-- name: compute OFH and DU-High CPU pinning from isolated range
+# Sibling hyperthreads of the isolated CPUs, so the fronthaul threads do
+# not share a physical core with the DU-high pool (see filter_plugins/
+# cpu_pinning.py). Hosts without topology information print nothing, and
+# the pinning is derived from the CPU list alone.
+- name: read hyperthread siblings of the isolated CPUs
+  ansible.builtin.shell: |
+    for c in {{ isolated_cpus | cpulist_expand | join(' ') }}; do
+      t=/sys/devices/system/cpu/cpu$c/topology
+      # core_cpus_list replaces the deprecated thread_siblings_list
+      for f in "$t/core_cpus_list" "$t/thread_siblings_list"; do
+        if [ -r "$f" ]; then echo "$c $(cat "$f")"; break; fi
+      done
+    done
+  args:
+    executable: /bin/bash
+  register: ocudu_cpu_siblings
+  changed_when: false
+  when:
+    - inventory_hostname in groups['ocudu_nodes']
+    - server_dpdk_enabled
+
+- name: compute OFH and DU-High CPU pinning from isolated_cpus
   ansible.builtin.set_fact:
-    ofh_timing_cpu: "{{ cpu_pin_override.ofh_timing_cpu | default(isolated_cpus.split('-')[0]) }}"
-    ofh_txrx_cpu: "{{ cpu_pin_override.ofh_txrx_cpu | default(isolated_cpus.split('-')[0] | int + 1) }}"
-    du_high_cpus: "{{ cpu_pin_override.du_high_cpus | default((isolated_cpus.split('-')[0] | int + 2) ~ '-' ~ isolated_cpus.split('-')[-1]) }}"
-    pinned_cpuset: "{{ isolated_cpus }}"
+    ocudu_cpu_layout: "{{ isolated_cpus | ocudu_cpu_pinning(cpu_pin_override, ocudu_cpu_siblings.stdout | default('')) }}"
   vars:
     cpu_pin_override: "{{ server_dpdk.cpu_pinning | default((ocudu.dpdk | default({})).cpu_pinning | default({})) }}"
   when:
     - inventory_hostname in groups['ocudu_nodes']
     - server_dpdk_enabled
-    - (isolated_cpus.split('-') | length) == 2
-    - (isolated_cpus.split('-')[-1] | int) - (isolated_cpus.split('-')[0] | int) >= 3
+
+- name: set the OFH and DU-High CPU facts
+  ansible.builtin.set_fact:
+    ofh_timing_cpu: "{{ ocudu_cpu_layout.timing_cpu }}"
+    ofh_txrx_cpu: "{{ ocudu_cpu_layout.txrx_cpus }}"
+    du_high_cpus: "{{ ocudu_cpu_layout.main_pool_cpus }}"
+    pinned_cpuset: "{{ ocudu_cpu_layout.cpuset }}"
+  when:
+    - inventory_hostname in groups['ocudu_nodes']
+    - server_dpdk_enabled
+    - ocudu_cpu_layout.pinned
+
+- name: warn that the gNB fronthaul threads are not pinned
+  ansible.builtin.debug:
+    msg: >-
+      OFH and DU-high threads are not pinned: {{ ocudu_cpu_layout.reason }}.
+      They float over isolated_cpus ({{ isolated_cpus }}), which can cause
+      late fronthaul symbols.
+  when:
+    - inventory_hostname in groups['ocudu_nodes']
+    - server_dpdk_enabled
+    - not ocudu_cpu_layout.pinned
 
 - name: discover VF identifiers for DPDK gNB start
   ansible.builtin.include_role:
