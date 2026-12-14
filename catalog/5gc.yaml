@@ -80,8 +80,10 @@ schema:
             # separate maxLength is needed.
             pattern: "^(?!.*kubernetes\\.io/)(?!requests\\.)(?=[^/]{1,244}/)[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
           ran_subnet:
-            type: string
-            description: On an access network, the gNB network the UPF routes downlink to; empty derives it from the interface's own subnet
+            type: [string, array]
+            items:
+              type: string
+            description: On an access network, the gNB network the UPF routes downlink to, or a list of them; empty derives it from the interface's own subnet
     helm:
       type: object
       description: Helm chart reference for SD-Core

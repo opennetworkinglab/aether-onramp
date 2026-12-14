@@ -496,6 +496,12 @@ omec-user-plane:
         - to: {{ upf_node_ip }}
           via: 169.254.1.1
 {% endif %}
+{# ran.subnet carries the first gNB network; each further one gets its own route via the access
+   gateway, so downlink reaches gNBs on every listed network. #}
+{% for ran_net in upf.access.ran_subnets[1:] %}
+        - to: {{ ran_net }}
+          via: {{ upf.access.gateway }}
+{% endfor %}
       ran:
         subnet: {{ upf.access.ran_subnet }} # Subnet for the gNB network
       access:
