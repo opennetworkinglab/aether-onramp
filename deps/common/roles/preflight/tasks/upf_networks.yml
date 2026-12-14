@@ -81,9 +81,10 @@
   vars:
     upf_default_iface: "{{ (ansible_default_ipv4.interface | default('')) if inventory_hostname in groups['master_nodes'] else '' }}"
 
-# `ran_subnet` is the gNB network the UPF needs a downlink route for. When an
-# access network leaves it empty it is taken from the interface's own subnet,
-# which is right whenever the gNBs sit on that interface's L2.
+# `ran_subnet` is the gNB network, or list of networks, the UPF needs a
+# downlink route for. When an access network leaves it empty it is taken from
+# the interface's own subnet, which is right whenever the gNBs sit on that
+# interface's L2.
 - name: derive ran_subnet from the access interface where it is left empty
   ansible.builtin.command:
     argv:
@@ -251,7 +252,7 @@
       {% for n in upf_networks.values() -%}
       network {{ n.name }}: {{ n.subnet }} on {{ n.parent }} via {{ n.attach }},
       gateway {{ n.gateway }} ({{ 'this host' if n.host_gateway else 'external' }})
-      {%- if n.role == 'access' %}, ran_subnet {{ n.ran_subnet }}{% endif %};
+      {%- if n.role == 'access' %}, ran_subnet {{ n.ran_subnets | join(', ') }}{% endif %};
       {% endfor %}
       {%- for u in upf_instances.values() -%}
       upf {{ u.name }}: {{ u.mode }}, access {{ u.access.ip_cidr }} on {{ u.access.network }},

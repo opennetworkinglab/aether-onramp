@@ -104,6 +104,32 @@ def _cidr(value, path, min_prefix=8, max_prefix=30):
     return net
 
 
+def _ran_subnets(value, path):
+    """The gNB networks of an access network: one CIDR, or a list of them.
+
+    Returns IPv4Network objects in the order given; an empty result (the key
+    unset, empty, or an empty list) means derive it from the interface.
+    Entries must not overlap: every entry becomes a route via the same
+    gateway, so an overlapping one adds nothing and usually marks a typo.
+    """
+    if value in (None, ""):
+        return []
+    listed = isinstance(value, list)
+    nets = []
+    for i, entry in enumerate(value if listed else [value]):
+        entry_path = "%s[%d]" % (path, i) if listed else path
+        if entry in (None, ""):
+            _err(entry_path, "empty entry; list each gNB network in CIDR form")
+        if not isinstance(entry, str):
+            _err(entry_path, "%r is not an IPv4 network in CIDR form" % (entry,))
+        net = _cidr(entry, entry_path)
+        for prev in nets:
+            if net.overlaps(prev):
+                _err(entry_path, "%s overlaps %s listed before it; list each gNB network once" % (net, prev))
+        nets.append(net)
+    return nets
+
+
 def _dnn_network_identifier(dnn):
     """The Network Identifier of a valid DNN: the DNN without its Operator Identifier."""
     oi = _DNN_OI.search(dnn)
@@ -195,17 +221,16 @@ def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_
     if "resource_name" in raw and mode != "dpdk":
         _err(path + ".resource_name", "only applies in dpdk mode")
 
-    ran_subnet = ""
+    ran = []
     if "ran_subnet" in raw and role != "access":
         _err(path + ".ran_subnet", "only applies to a network a UPF uses as its access (N3) side")
     if role == "access":
-        ran_raw = raw.get("ran_subnet", "")
-        if ran_raw in (None, ""):
-            ran_subnet = str(ran_subnets.get(name, ""))
-            if ran_subnet:
-                _cidr(ran_subnet, path + ".ran_subnet (derived from %s)" % parent)
-        else:
-            ran_subnet = str(_cidr(ran_raw, path + ".ran_subnet"))
+        ran = _ran_subnets(raw.get("ran_subnet"), path + ".ran_subnet")
+        if not ran:
+            derived = str(ran_subnets.get(name, ""))
+            if derived:
+                ran = [_cidr(derived, path + ".ran_subnet (derived from %s)" % parent)]
+    ran = [str(n) for n in ran]
 
     return {
         "name": name,
@@ -220,8 +245,9 @@ def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_
         "resource_name": resource_name,
         "role": role,
         "mode": mode,
-        "ran_subnet": ran_subnet,
-        "needs_ran_subnet": role == "access" and ran_subnet == "",
+        "ran_subnet": ran[0] if ran else "",
+        "ran_subnets": ran,
+        "needs_ran_subnet": role == "access" and not ran,
     }
 
 
@@ -442,6 +468,7 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
             }
             if role == "access":
                 resolved[role]["ran_subnet"] = net["ran_subnet"]
+                resolved[role]["ran_subnets"] = net["ran_subnets"]
         instances[inst_name] = resolved
 
     # With IMS the built-in UPF serves the 'ims' DNN from core.ims.ue_ip_pool_ims

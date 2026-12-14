@@ -57,7 +57,7 @@ def test_empty_config_is_todays_collapsed_deployment():
     assert d["access"] == {
         "network": "access", "ip": "192.168.252.3", "ip_cidr": "192.168.252.3/24", "subnet": "192.168.252.0/24",
         "gateway": "192.168.252.1", "host_gateway": True, "iface": IFACE, "cni": "macvlan", "resource_name": None,
-        "ran_subnet": "",
+        "ran_subnet": "", "ran_subnets": [],
     }
     assert d["core"]["ip_cidr"] == "192.168.250.3/24" and d["core"]["gateway"] == "192.168.250.1"
     assert "ran_subnet" not in d["core"]
@@ -99,6 +99,56 @@ def test_explicit_ran_subnet_wins_over_derived():
 
 def test_derived_ran_subnet_is_validated():
     fails({}, "core.networks.access.ran_subnet (derived from eno1)", ran_subnets={"access": "garbage"})
+
+
+def test_single_ran_subnet_is_also_a_one_entry_list():
+    r = resolve({"networks": {"access": {"ran_subnet": "172.20.0.0/16"}}})
+    access = r["networks"]["access"]
+    assert access["ran_subnet"] == "172.20.0.0/16" and access["ran_subnets"] == ["172.20.0.0/16"]
+    assert r["instances"]["default"]["access"]["ran_subnets"] == ["172.20.0.0/16"]
+
+
+def test_ran_subnet_list_keeps_its_order():
+    # gNBs on the UPF's own L2 plus a routed site: each network gets a downlink route
+    r = resolve({"networks": {"access": {"gateway": "192.168.252.254", "ran_subnet": ["10.10.1.0/24", "10.20.5.0/24", "172.20.0.0/16"]}}})
+    access = r["networks"]["access"]
+    assert access["ran_subnets"] == ["10.10.1.0/24", "10.20.5.0/24", "172.20.0.0/16"]
+    assert access["ran_subnet"] == "10.10.1.0/24"
+    assert access["needs_ran_subnet"] is False
+    assert r["instances"]["default"]["access"]["ran_subnets"] == access["ran_subnets"]
+
+
+def test_ran_subnet_list_wins_over_derived():
+    r = resolve({"networks": {"access": {"ran_subnet": ["10.20.5.0/24", "10.30.8.0/24"]}}}, ran_subnets={"access": "10.0.0.0/24"})
+    assert r["networks"]["access"]["ran_subnets"] == ["10.20.5.0/24", "10.30.8.0/24"]
+
+
+@pytest.mark.parametrize("empty", ["", None, []])
+def test_empty_ran_subnet_derives(empty):
+    first = resolve({"networks": {"access": {"ran_subnet": empty}}})
+    assert first["networks"]["access"]["needs_ran_subnet"] and first["networks"]["access"]["ran_subnets"] == []
+    second = resolve({"networks": {"access": {"ran_subnet": empty}}}, ran_subnets={"access": "10.76.28.0/24"})
+    assert second["networks"]["access"]["ran_subnets"] == ["10.76.28.0/24"]
+
+
+def test_ran_subnet_list_entries_are_validated():
+    fails({"networks": {"access": {"ran_subnet": ["10.20.5.0/24", "10.30.8.1/24"]}}},
+          "core.networks.access.ran_subnet[1]", "no host bits")
+    fails({"networks": {"access": {"ran_subnet": ["10.20.5.0/24", ""]}}},
+          "core.networks.access.ran_subnet[1]: empty entry")
+    fails({"networks": {"access": {"ran_subnet": [{"subnet": "10.20.5.0/24"}]}}},
+          "core.networks.access.ran_subnet[0]", "not an IPv4 network")
+
+
+def test_ran_subnet_list_refuses_overlaps():
+    fails({"networks": {"access": {"ran_subnet": ["10.20.0.0/16", "10.20.5.0/24"]}}},
+          "core.networks.access.ran_subnet[1]", "10.20.5.0/24 overlaps 10.20.0.0/16")
+    fails({"networks": {"access": {"ran_subnet": ["10.20.5.0/24", "10.20.5.0/24"]}}},
+          "core.networks.access.ran_subnet[1]", "overlaps")
+
+
+def test_ran_subnet_list_only_on_access_side():
+    fails({"networks": {"core": {"ran_subnet": ["172.20.0.0/16"]}}}, "core.networks.core.ran_subnet: only applies")
 
 
 # ------------------------------------------------------------- separation
