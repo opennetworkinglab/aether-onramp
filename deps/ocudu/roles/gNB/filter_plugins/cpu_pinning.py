@@ -167,7 +167,7 @@ def ocudu_cpu_pinning(isolated_cpus, overrides=None, siblings=""):
         timing = [c] if c is not None else None
     txrx = given.get("ofh_txrx_cpu")
     if txrx is None and timing is not None:
-        c = take(siblings_of(timing))
+        c = take(siblings_of(timing) | siblings_of(used))
         txrx = [c] if c is not None else None
     pool = given.get("du_high_cpus")
     if pool is None and timing is not None and txrx is not None:

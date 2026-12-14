@@ -145,6 +145,14 @@ def test_override_pool_leaves_unlisted_cpus_unused():
     assert (r["timing_cpu"], r["txrx_cpus"], r["main_pool_cpus"]) == (4, "5", "8-9")
 
 
+def test_derived_fronthaul_threads_avoid_the_overridden_pools_siblings():
+    # Adjacent siblings: 6/7 and 8/9 share cores with the given pool, so
+    # timing and TX/RX go to 4 and 10 rather than 4 and 7.
+    sibs = "\n".join(f"{c} {c - c % 2},{c - c % 2 + 1}" for c in range(4, 12))
+    r = ocudu_cpu_pinning("4-11", {"du_high_cpus": "6,8"}, sibs)
+    assert (r["timing_cpu"], r["txrx_cpus"], r["main_pool_cpus"]) == (4, "10", "6,8")
+
+
 def test_override_outside_isolated_rejected():
     fails("4-13", {"ofh_timing_cpu": 2}, fragment="not in isolated_cpus")
 
