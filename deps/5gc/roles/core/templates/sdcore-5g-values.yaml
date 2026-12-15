@@ -496,11 +496,14 @@ omec-user-plane:
         - to: {{ upf_node_ip }}
           via: 169.254.1.1
 {% endif %}
-{# ran.subnet carries the first gNB network; each further one gets its own route via the access
-   gateway, so downlink reaches gNBs on every listed network. #}
-{% for ran_net in upf.access.ran_subnets[1:] %}
-        - to: {{ ran_net }}
-          via: {{ upf.access.gateway }}
+{# The chart routes ran.subnet (the first gNB network) via the access gateway. Every other gNB network gets a
+   route here via its gateway, and so does the first when it names its own router: these routes are added
+   after the ran.subnet one, so a replace for the same prefix wins. #}
+{% for ran_route in upf.access.ran_routes %}
+{% if not (loop.first and ran_route.gateway == upf.access.gateway) %}
+        - to: {{ ran_route.subnet }}
+          via: {{ ran_route.gateway }}
+{% endif %}
 {% endfor %}
       ran:
         subnet: {{ upf.access.ran_subnet }} # Subnet for the gNB network
