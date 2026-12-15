@@ -252,7 +252,7 @@
       {% for n in upf_networks.values() -%}
       network {{ n.name }}: {{ n.subnet }} on {{ n.parent }} via {{ n.attach }},
       gateway {{ n.gateway }} ({{ 'this host' if n.host_gateway else 'external' }})
-      {%- if n.role == 'access' %}, ran_subnet {{ n.ran_subnets | join(', ') }}{% endif %};
+      {%- if n.role == 'access' %}, ran_subnet {% for r in n.ran_routes %}{{ r.subnet }} via {{ r.gateway }}{{ ', ' if not loop.last }}{% endfor %}{% endif %};
       {% endfor %}
       {%- for u in upf_instances.values() -%}
       upf {{ u.name }}: {{ u.mode }}, access {{ u.access.ip_cidr }} on {{ u.access.network }},

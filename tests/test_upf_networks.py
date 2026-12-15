@@ -57,7 +57,7 @@ def test_empty_config_is_todays_collapsed_deployment():
     assert d["access"] == {
         "network": "access", "ip": "192.168.252.3", "ip_cidr": "192.168.252.3/24", "subnet": "192.168.252.0/24",
         "gateway": "192.168.252.1", "host_gateway": True, "iface": IFACE, "cni": "macvlan", "resource_name": None,
-        "ran_subnet": "", "ran_subnets": [],
+        "ran_subnet": "", "ran_subnets": [], "ran_routes": [],
     }
     assert d["core"]["ip_cidr"] == "192.168.250.3/24" and d["core"]["gateway"] == "192.168.250.1"
     assert "ran_subnet" not in d["core"]
@@ -136,7 +136,7 @@ def test_ran_subnet_list_entries_are_validated():
           "core.networks.access.ran_subnet[1]", "no host bits")
     fails({"networks": {"access": {"ran_subnet": ["10.20.5.0/24", ""]}}},
           "core.networks.access.ran_subnet[1]: empty entry")
-    fails({"networks": {"access": {"ran_subnet": [{"subnet": "10.20.5.0/24"}]}}},
+    fails({"networks": {"access": {"ran_subnet": [24]}}},
           "core.networks.access.ran_subnet[0]", "not an IPv4 network")
 
 
@@ -145,6 +145,81 @@ def test_ran_subnet_list_refuses_overlaps():
           "core.networks.access.ran_subnet[1]", "10.20.5.0/24 overlaps 10.20.0.0/16")
     fails({"networks": {"access": {"ran_subnet": ["10.20.5.0/24", "10.20.5.0/24"]}}},
           "core.networks.access.ran_subnet[1]", "overlaps")
+
+
+# An access network on a LAN with a second router: gNB networks behind the
+# access gateway and behind that router.
+SECOND_ROUTER = {"networks": {"access": {"subnet": "10.100.0.0/24", "gateway": "10.100.0.1"}},
+                 "upf": {"instances": {"default": {"access": {"ip": "10.100.0.3"}}}}}
+
+
+def with_ran(ran_subnet):
+    core = copy.deepcopy(SECOND_ROUTER)
+    core["networks"]["access"]["ran_subnet"] = ran_subnet
+    return core
+
+
+def test_ran_routes_default_to_the_access_gateway():
+    r = resolve(with_ran(["10.20.5.0/24", "10.30.8.0/24"]))
+    assert r["networks"]["access"]["ran_routes"] == [
+        {"subnet": "10.20.5.0/24", "gateway": "10.100.0.1"},
+        {"subnet": "10.30.8.0/24", "gateway": "10.100.0.1"},
+    ]
+    assert r["instances"]["default"]["access"]["ran_routes"] == r["networks"]["access"]["ran_routes"]
+
+
+def test_ran_entry_names_its_own_gateway():
+    r = resolve(with_ran(["10.30.8.0/24", {"subnet": "10.20.5.0/24", "gateway": "10.100.0.254"}, {"subnet": "10.40.0.0/16"}]))
+    access = r["networks"]["access"]
+    assert access["ran_routes"] == [
+        {"subnet": "10.30.8.0/24", "gateway": "10.100.0.1"},
+        {"subnet": "10.20.5.0/24", "gateway": "10.100.0.254"},
+        {"subnet": "10.40.0.0/16", "gateway": "10.100.0.1"},
+    ]
+    # the plain list and the first entry read as before
+    assert access["ran_subnets"] == ["10.30.8.0/24", "10.20.5.0/24", "10.40.0.0/16"]
+    assert access["ran_subnet"] == "10.30.8.0/24"
+
+
+def test_a_single_mapping_is_accepted():
+    r = resolve(with_ran({"subnet": "10.20.5.0/24", "gateway": "10.100.0.254"}))
+    assert r["networks"]["access"]["ran_routes"] == [{"subnet": "10.20.5.0/24", "gateway": "10.100.0.254"}]
+
+
+def test_ran_gateway_must_be_on_the_access_subnet():
+    # a router beyond the access subnet is not a next hop the UPF can resolve
+    fails(with_ran([{"subnet": "10.20.5.0/24", "gateway": "10.200.0.20"}]),
+          "core.networks.access.ran_subnet[0].gateway", "10.200.0.20 is not a usable host address in 10.100.0.0/24")
+    fails(with_ran([{"subnet": "10.20.5.0/24", "gateway": "10.100.0.255"}]),
+          "core.networks.access.ran_subnet[0].gateway", "not a usable host address")
+    fails(with_ran([{"subnet": "10.20.5.0/24", "gateway": "router-b"}]),
+          "core.networks.access.ran_subnet[0].gateway", "not an IPv4 address")
+
+
+def test_ran_gateway_must_not_be_the_upf():
+    fails(with_ran([{"subnet": "10.20.5.0/24", "gateway": "10.100.0.3"}]),
+          "core.upf.instances.default.access.ip", "the gateway network 'access' names for gNB network 10.20.5.0/24")
+
+
+def test_ran_entry_mapping_is_validated():
+    fails(with_ran([{"gateway": "10.100.0.254"}]), "core.networks.access.ran_subnet[0].subnet: required")
+    fails(with_ran([{"subnet": "10.20.5.1/24"}]), "core.networks.access.ran_subnet[0].subnet", "no host bits")
+    fails(with_ran([{"subnet": "10.20.5.0/24", "via": "10.100.0.254"}]), "core.networks.access.ran_subnet[0]", "unknown key(s) via")
+    fails(with_ran(["10.20.0.0/16", {"subnet": "10.20.5.0/24", "gateway": "10.100.0.254"}]),
+          "core.networks.access.ran_subnet[1].subnet", "overlaps 10.20.0.0/16")
+
+
+def test_ran_gateway_refused_where_the_host_is_the_gateway():
+    fails({"networks": {"access": {"ran_subnet": [{"subnet": "10.20.5.0/24", "gateway": "192.168.252.254"}]}}},
+          "core.networks.access.ran_subnet[0].gateway", "this host is the gateway of access")
+    # without a gateway the mapping is just a CIDR, and the host routes it
+    r = resolve({"networks": {"access": {"ran_subnet": [{"subnet": "10.20.5.0/24"}]}}})
+    assert r["networks"]["access"]["ran_routes"] == [{"subnet": "10.20.5.0/24", "gateway": "192.168.252.1"}]
+
+
+def test_ran_routes_for_a_derived_subnet():
+    r = resolve(SECOND_ROUTER, ran_subnets={"access": "10.100.0.0/24"})
+    assert r["networks"]["access"]["ran_routes"] == [{"subnet": "10.100.0.0/24", "gateway": "10.100.0.1"}]
 
 
 def test_ran_subnet_list_only_on_access_side():

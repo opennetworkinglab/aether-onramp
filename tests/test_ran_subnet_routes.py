@@ -64,3 +64,21 @@ def test_each_further_ran_subnet_gets_a_route_via_the_access_gateway(path):
     assert {"to": "10.30.8.0/24", "via": "10.10.1.1"} in out["routes"]
     assert {"to": "172.20.0.0/16", "via": "10.10.1.1"} in out["routes"]
     assert all(r["to"] != "10.20.5.0/24" for r in out["routes"])
+
+
+@pytest.mark.parametrize("path", [t[0] for t in TEMPLATES])
+def test_a_ran_subnet_behind_a_second_router_is_routed_via_that_router(path):
+    out = render(path, ["10.30.8.0/24", {"subnet": "10.20.5.0/24", "gateway": "10.10.1.254"}])
+    assert out["ran"]["subnet"] == "10.30.8.0/24"
+    assert {"to": "10.20.5.0/24", "via": "10.10.1.254"} in out["routes"]
+    assert all(r["to"] != "10.30.8.0/24" for r in out["routes"])
+
+
+@pytest.mark.parametrize("path", [t[0] for t in TEMPLATES])
+def test_a_first_entry_with_its_own_router_overrides_the_ran_subnet_route(path):
+    # the chart routes ran.subnet via the access gateway; the routes entry
+    # for the same prefix is applied after it and replaces it
+    out = render(path, [{"subnet": "10.20.5.0/24", "gateway": "10.10.1.254"}, "10.30.8.0/24"])
+    assert out["ran"]["subnet"] == "10.20.5.0/24"
+    assert {"to": "10.20.5.0/24", "via": "10.10.1.254"} in out["routes"]
+    assert {"to": "10.30.8.0/24", "via": "10.10.1.1"} in out["routes"]

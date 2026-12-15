@@ -88,15 +88,16 @@ A network has these fields (all optional):
 | `gateway` | `host` | `host` makes this host the gateway at the subnet's first address: it creates a macvlan interface named after the network, forwards between it and `iface`, routes each UPF's UE pool to that UPF and masquerades the pools on the way out. An address names an external router instead, and the host configures nothing on the network. |
 | `attach` | `macvlan` | how the UPF pod attaches in `af_packet` mode. `macvlan` shares the interface; `host-device` moves it into the pod, so the gateway must be external and the interface is absent from the host while the UPF runs. |
 | `resource_name` | `intel.com/intel_sriov_vfio_access` / `_core` | SR-IOV pool in `dpdk` mode; required for other networks |
-| `ran_subnet` | derived from `iface`'s own subnet | on an access network, the gNB network the UPF routes downlink to, or a list of them. Set it explicitly when the gNBs are not on that interface's L2, or when the interface is moved into the pod by `host-device`; list every network when gNBs sit on more than one. |
+| `ran_subnet` | derived from `iface`'s own subnet | on an access network, the gNB network the UPF routes downlink to, or a list of them; an entry may be `{subnet, gateway}` to reach a network through another router. Set it explicitly when the gNBs are not on that interface's L2, or when the interface is moved into the pod by `host-device`; list every network when gNBs sit on more than one. |
 
 The UPF sends downlink GTP-U only to a gNB it has an access-side route for:
 one on the access network's own subnet, or one inside `ran_subnet`. A gNB
 anywhere else can register UEs and establish sessions, but its downlink is
-dropped inside the UPF. With gNBs on several routed networks, list each one;
-the first becomes the chart's `ran.subnet` and each further one a route via
-the access gateway. gNBs on the access network's own subnet need no entry,
-since the UPF reaches them directly:
+dropped inside the UPF. With gNBs on several routed networks, list each one.
+Each entry becomes a route via the access network's gateway, or via the router
+the entry names when that network sits behind another router on the access
+subnet. gNBs on the access network's own subnet need no entry, since the UPF
+reaches them directly:
 
 ```yaml
 core:
@@ -104,11 +105,19 @@ core:
     access:
       iface: eno1
       subnet: 10.10.1.0/24        # gNBs here are reached directly
-      gateway: 10.10.1.1          # the router that reaches the networks below
+      gateway: 10.10.1.1          # default next hop for the gNB networks below
       ran_subnet:
-        - 10.20.5.0/24            # site B, behind the router
-        - 10.30.8.0/24            # site C
+        - 10.30.8.0/24            # site C, via 10.10.1.1
+        - subnet: 10.20.5.0/24    # site B, behind a second router on 10.10.1.0/24
+          gateway: 10.10.1.254
 ```
+
+An entry's `gateway` is the next hop for that network, so it must be an
+address on the access network's subnet, where the UPF can reach it directly;
+a router further away is reached by naming the on-subnet router that leads to
+it. It applies only when the access network's gateway is an external router:
+with `gateway: host` this host is the next hop and its own routing table
+decides, so add the route there instead.
 
 Entries must not overlap. Avoid listing the access network's own subnet: a
 route for exactly that prefix replaces the UPF's direct route to it, so traffic

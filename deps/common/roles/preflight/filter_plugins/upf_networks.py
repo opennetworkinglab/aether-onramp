@@ -104,30 +104,46 @@ def _cidr(value, path, min_prefix=8, max_prefix=30):
     return net
 
 
-def _ran_subnets(value, path):
-    """The gNB networks of an access network: one CIDR, or a list of them.
+_RAN_ENTRY_KEYS = {"subnet", "gateway"}
 
-    Returns IPv4Network objects in the order given; an empty result (the key
-    unset, empty, or an empty list) means derive it from the interface.
-    Entries must not overlap: every entry becomes a route via the same
-    gateway, so an overlapping one adds nothing and usually marks a typo.
+
+def _ran_subnets(value, path):
+    """The gNB networks of an access network: one CIDR, or a list of entries.
+
+    An entry is a CIDR, or a mapping `{subnet: <CIDR>, gateway: <address>}`
+    for a gNB network reached through a router other than the access
+    network's gateway. Returns (IPv4Network, gateway or None, entry path)
+    tuples in the order given; the gateway is checked by the caller, which
+    knows the access subnet. An empty result (the key unset, empty, or an
+    empty list) means derive it from the interface. Entries must not
+    overlap: the UPF would hold two routes for the same gNBs, and an
+    overlapping entry usually marks a typo.
     """
     if value in (None, ""):
         return []
     listed = isinstance(value, list)
-    nets = []
+    entries = []
     for i, entry in enumerate(value if listed else [value]):
         entry_path = "%s[%d]" % (path, i) if listed else path
+        gateway = None
+        if isinstance(entry, dict):
+            _reject_unknown(entry, _RAN_ENTRY_KEYS, entry_path)
+            if entry.get("subnet") in (None, ""):
+                _err(entry_path + ".subnet", "required: the gNB network in CIDR form")
+            gateway = entry.get("gateway")
+            if gateway in (None, ""):
+                gateway = None
+            entry, entry_path = entry["subnet"], entry_path + ".subnet"
         if entry in (None, ""):
             _err(entry_path, "empty entry; list each gNB network in CIDR form")
         if not isinstance(entry, str):
             _err(entry_path, "%r is not an IPv4 network in CIDR form" % (entry,))
         net = _cidr(entry, entry_path)
-        for prev in nets:
+        for prev, _, _ in entries:
             if net.overlaps(prev):
                 _err(entry_path, "%s overlaps %s listed before it; list each gNB network once" % (net, prev))
-        nets.append(net)
-    return nets
+        entries.append((net, gateway, entry_path[:-len(".subnet")] if entry_path.endswith(".subnet") else entry_path))
+    return entries
 
 
 def _dnn_network_identifier(dnn):
@@ -221,16 +237,28 @@ def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_
     if "resource_name" in raw and mode != "dpdk":
         _err(path + ".resource_name", "only applies in dpdk mode")
 
-    ran = []
+    # Each gNB network becomes a route via its gateway: the network's own
+    # gateway unless the entry names another router. That router is the
+    # route's next hop, so it must be on this subnet, where the UPF can
+    # resolve it by ARP; a router further away is reached through one that is.
+    ran_routes = []
     if "ran_subnet" in raw and role != "access":
         _err(path + ".ran_subnet", "only applies to a network a UPF uses as its access (N3) side")
     if role == "access":
-        ran = _ran_subnets(raw.get("ran_subnet"), path + ".ran_subnet")
-        if not ran:
+        entries = _ran_subnets(raw.get("ran_subnet"), path + ".ran_subnet")
+        if not entries:
             derived = str(ran_subnets.get(name, ""))
             if derived:
-                ran = [_cidr(derived, path + ".ran_subnet (derived from %s)" % parent)]
-    ran = [str(n) for n in ran]
+                entries = [(_cidr(derived, path + ".ran_subnet (derived from %s)" % parent), None, "")]
+        for net, entry_gateway, entry_path in entries:
+            via = gateway
+            if entry_gateway is not None:
+                if host_gateway:
+                    _err(entry_path + ".gateway", "this host is the gateway of %s, so it routes to the gNB networks itself; "
+                         "add the route to %s on the host, or set %s.gateway to the router's address" % (name, net, path))
+                via = _address_in(entry_gateway, subnet, entry_path + ".gateway")
+            ran_routes.append({"subnet": str(net), "gateway": str(via)})
+    ran = [r["subnet"] for r in ran_routes]
 
     return {
         "name": name,
@@ -247,6 +275,7 @@ def _resolve_network(name, raw, default_iface, role, mode, ran_subnets, require_
         "mode": mode,
         "ran_subnet": ran[0] if ran else "",
         "ran_subnets": ran,
+        "ran_routes": ran_routes,
         "needs_ran_subnet": role == "access" and not ran,
     }
 
@@ -447,6 +476,9 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
                 ip = _address_in(side["ip"], subnet, side_path)
             if str(ip) == net["gateway"]:
                 _err(side_path, "%s is the gateway address of network '%s'" % (ip, net["name"]))
+            for route in net.get("ran_routes", []):
+                if route["gateway"] == str(ip):
+                    _err(side_path, "%s is the gateway network '%s' names for gNB network %s" % (ip, net["name"], route["subnet"]))
             owner = host_gateways.get((net["parent"] or net["name"], str(ip)))
             if owner:
                 _err(side_path, "%s is the address this host holds on %s as the gateway of network '%s'" % (ip, net["parent"] or net["name"], owner))
@@ -469,6 +501,7 @@ def resolve_upf_networks(core, default_iface="", ran_subnets=None, strict=True):
             if role == "access":
                 resolved[role]["ran_subnet"] = net["ran_subnet"]
                 resolved[role]["ran_subnets"] = net["ran_subnets"]
+                resolved[role]["ran_routes"] = net["ran_routes"]
         instances[inst_name] = resolved
 
     # With IMS the built-in UPF serves the 'ims' DNN from core.ims.ue_ip_pool_ims
