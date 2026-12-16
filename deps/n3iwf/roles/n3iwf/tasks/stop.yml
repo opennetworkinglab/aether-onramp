@@ -7,26 +7,22 @@
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
-- name: remove /tmp/n3iwf-config.yaml
+- name: remove the rendered n3iwf config
   file:
-    path: "/tmp/n3iwf-config.yaml"
+    path: /var/lib/n3iwf/conf/n3iwf-config.yaml
     state: absent
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
-- name: remove /tmp/n3iwf.crt
-  file:
-    path: "/tmp/n3iwf.crt"
-    state: absent
+# UEs trust the generated certificate, so a new one after every uninstall would
+# lock them out until they are provisioned again.
+- name: notice | keep the N3IWF key and certificate
+  debug:
+    msg: |
+      Keeping the N3IWF private key and certificate in /var/lib/n3iwf/tls, which
+      UEs may be provisioned to trust. Remove that directory to have the next
+      install generate new ones.
   when: inventory_hostname in groups['n3iwf_nodes']
-  become: true
-
-- name: remove /tmp/n3iwf.key
-  file:
-    path: "/tmp/n3iwf.key"
-    state: absent
-  when: inventory_hostname in groups['n3iwf_nodes']
-  become: true
 
 - name: notice | preserve {{ n3iwf.docker.image }} in airgap mode
   debug:
