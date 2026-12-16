@@ -63,7 +63,7 @@ blueprints include:
 
 * `main-n3iwf.yml`: Configures the SD-Core with a N3IWF entity for non-3GPP access.
   Details documented
-  [here](https://docs.aetherproject.org/onramp/blueprints.html#non-3gpp-interworking-function).
+  [here](https://docs.aetherproject.org/onramp/n3iwf.html).
 
 ## Proxy Configuration
 

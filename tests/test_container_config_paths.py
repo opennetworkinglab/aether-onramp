@@ -8,8 +8,8 @@ container with `restart_policy: unless-stopped` then restarts with Docker
 having created an empty directory at the missing bind source, cannot read its
 config, and ends up stopped rather than reporting a missing file.
 
-The ocudu, srsran and oai gNB and UE containers render to /var/lib/<dep>/conf
-instead. Three deps have not been migrated and are listed in NOT_MIGRATED with
+The ocudu, srsran and oai gNB and UE containers and the n3iwf container render to
+/var/lib/<dep>/conf instead. Two deps have not been migrated and are listed in NOT_MIGRATED with
 the reason; the tests fail if any *new* /tmp path appears, so the list can only
 shrink.
 
@@ -32,10 +32,6 @@ NOT_MIGRATED = {
     # Rendered on the host, then `docker cp`'d into the container, so there is
     # no bind mount and the container keeps its own copy across a restart.
     "deps/gnbsim/roles/simulator/tasks/start.yml": "staged for docker cp, not bind-mounted",
-    # Bind-mounts its config, a generated RSA private key and a certificate
-    # from /tmp. The key is generated with `creates:`, so a pre-existing path
-    # is adopted rather than regenerated.
-    "deps/n3iwf/roles/n3iwf/tasks/start.yml": "config, TLS key and cert still in /tmp",
     # Bind-mounts the /tmp/ueransim directory; custom-ue.yaml carries key
     # material and is rendered without an explicit mode.
     "deps/ueransim/roles/simulator/tasks/start.yml": "config directory still in /tmp",

@@ -25,17 +25,34 @@
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
-- name: remove /tmp/n3iwf-config.yaml
+# The config, key and certificate live under /var/lib so they survive a reboot;
+# /tmp is a tmpfs on many hosts and is cleared by systemd-tmpfiles on the rest.
+# /var/lib is also root-owned rather than world-writable, so the `creates:`
+# below can not adopt a key another local user placed there. The TLS directory
+# is closed to everybody but root: the key in it is owned by UID 1000 (the user
+# of the N3IWF image), which on most hosts is also a login account.
+- name: create N3IWF runtime directories
   file:
-    path: /tmp/n3iwf-config.yaml
-    state: absent
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/n3iwf, mode: '0755' }
+    - { path: /var/lib/n3iwf/conf, mode: '0755' }
+    - { path: /var/lib/n3iwf/tls, mode: '0700' }
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
-- name: copy n3iwf config file to /tmp/n3iwf-config.yaml
+- name: render n3iwf config to /var/lib/n3iwf/conf/n3iwf-config.yaml
   template:
     src: "{{ ROOT_DIR }}/{{ n3iwf.servers[server_index | int].conf_file }}"
-    dest: /tmp/n3iwf-config.yaml
+    dest: /var/lib/n3iwf/conf/n3iwf-config.yaml
+    owner: root
+    group: root
+    mode: '0644'
+  register: n3iwf_config
   vars:
     server_index: "{{ groups['n3iwf_nodes'].index(inventory_hostname) }}"
     n3iwf_ip: "{{ n3iwf.servers[server_index | int].n3iwf_ip }}"
@@ -46,20 +63,68 @@
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
+# The N3IWF identifies itself to the UE with the `fqdn` of its config, and the
+# UE confirms that identity against the certificate (TS 33.501 clause 7.2.1), so
+# the certificate is issued for the name in the config that was just rendered.
+- name: read the rendered n3iwf config
+  slurp:
+    src: /var/lib/n3iwf/conf/n3iwf-config.yaml
+  register: n3iwf_rendered
+  when: inventory_hostname in groups['n3iwf_nodes']
+  become: true
+
+- name: set the N3IWF FQDN
+  set_fact:
+    n3iwf_fqdn: "{{ (n3iwf_rendered.content | b64decode | from_yaml).configuration.fqdn }}"
+  when: inventory_hostname in groups['n3iwf_nodes']
+
 - name: generate private key
-  command: >
-    openssl genrsa -out /tmp/n3iwf.key 2048
-  args:
-    creates: "/tmp/n3iwf.key"
+  command:
+    argv: [openssl, genrsa, -out, /var/lib/n3iwf/tls/n3iwf.key, "2048"]
+    creates: /var/lib/n3iwf/tls/n3iwf.key
+  register: n3iwf_key
+  when: inventory_hostname in groups['n3iwf_nodes']
+  become: true
+
+# UEs are provisioned with this certificate as their trust anchor, so it is kept
+# for as long as it is usable: present, unexpired and issued for the FQDN.
+# openssl ignores -checkhost next to -checkend, hence two runs, and older
+# versions exit 0 on a host mismatch, hence the test on the output below.
+- name: check the existing certificate against {{ n3iwf_fqdn | default('the N3IWF FQDN') }}
+  command:
+    argv: "{{ ['openssl', 'x509', '-in', '/var/lib/n3iwf/tls/n3iwf.crt', '-noout'] + item }}"
+  loop:
+    - ['-checkend', '0']
+    - ['-checkhost', "{{ n3iwf_fqdn | default('') }}"]
+  register: n3iwf_cert_check
+  changed_when: false
+  failed_when: false
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
 - name: generate self-signed certificate
-  command: >
-    openssl req -new -x509 -key /tmp/n3iwf.key -out /tmp/n3iwf.crt -days 365 -subj "/C=US/ST=State/L=City/O=Organization/OU=Unit/CN=aetherproject.org"
-  args:
-    creates: "/tmp/n3iwf.crt"
-  when: inventory_hostname in groups['n3iwf_nodes']
+  command:
+    argv:
+      - openssl
+      - req
+      - -new
+      - -x509
+      - -key
+      - /var/lib/n3iwf/tls/n3iwf.key
+      - -out
+      - /var/lib/n3iwf/tls/n3iwf.crt
+      - -days
+      - "365"
+      - -subj
+      - "/C=US/ST=State/L=City/O=Organization/OU=Unit/CN={{ n3iwf_fqdn }}"
+      - -addext
+      - "subjectAltName=DNS:{{ n3iwf_fqdn }}"
+  register: n3iwf_cert
+  when:
+    - inventory_hostname in groups['n3iwf_nodes']
+    - n3iwf_key is changed
+      or 'will not expire' not in n3iwf_cert_check.results[0].stdout
+      or 'does match certificate' not in n3iwf_cert_check.results[1].stdout
   become: true
 
 # The N3IWF image runs as UID 1000 (non-root), so the mounted files must be
@@ -71,9 +136,8 @@
     group: "1000"
     mode: "{{ item.mode }}"
   loop:
-    - { path: /tmp/n3iwf.key, mode: "0600" }
-    - { path: /tmp/n3iwf.crt, mode: "0644" }
-    - { path: /tmp/n3iwf-config.yaml, mode: "0644" }
+    - { path: /var/lib/n3iwf/tls/n3iwf.key, mode: "0600" }
+    - { path: /var/lib/n3iwf/tls/n3iwf.crt, mode: "0644" }
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
@@ -81,15 +145,69 @@
   community.docker.docker_container:
     name: "n3iwf"
     image: "{{ n3iwf.docker.image }}"
-    command: n3iwf -cfg /opt/n3iwf-config.yaml
+    command: n3iwf -cfg /etc/n3iwf/n3iwf-config.yaml
     networks:
       - name: "{{ n3iwf.docker.network.name }}"
     volumes:
-      - /tmp/n3iwf-config.yaml:/opt/n3iwf-config.yaml
-      - /tmp/n3iwf.key:/opt/n3iwf.key
-      - /tmp/n3iwf.crt:/opt/n3iwf.crt
+      - /var/lib/n3iwf/conf:/etc/n3iwf:ro
+      - /var/lib/n3iwf/tls/n3iwf.key:/opt/n3iwf.key:ro
+      - /var/lib/n3iwf/tls/n3iwf.crt:/opt/n3iwf.crt:ro
     privileged: true
+    # The IKE service is the last one the N3IWF starts, after it has connected
+    # to the AMF. Its socket, n3iwf_ip:500 as /proc/net/udp spells it, therefore
+    # says that startup completed.
+    healthcheck:
+      test: ["CMD", "grep", "-q", "{{ ike_socket }}", "/proc/net/udp"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    # A changed config or certificate does not reach an already running
+    # container, and the module leaves an otherwise unchanged container alone,
+    # so bounce it exactly when one of them changed.
+    restart: "{{ n3iwf_config is changed or n3iwf_key is changed or n3iwf_cert is changed }}"
+    # The N3IWF exits when it can not reach the AMF after three attempts, so
+    # this also covers a Core that comes up later than the N3IWF.
+    restart_policy: unless-stopped
     state: started
     detach: true
+  vars:
+    server_index: "{{ groups['n3iwf_nodes'].index(inventory_hostname) }}"
+    ike_socket: "{{ '%02X%02X%02X%02X:01F4' | format(*(n3iwf.servers[server_index | int].n3iwf_ip.split('.') | map('int') | reverse)) }}"
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
+
+# `state: started` only says that Docker launched the process. An address that is
+# not on this host, or an AMF that can not be reached, makes it exit right after.
+- name: wait for the N3IWF to connect to the AMF and serve IKE
+  community.docker.docker_container_info:
+    name: "n3iwf"
+  register: n3iwf_info
+  until: (n3iwf_info.container.State.Health | default({})).Status | default('') == 'healthy'
+  retries: 18
+  delay: 5
+  failed_when: false
+  when: inventory_hostname in groups['n3iwf_nodes']
+  become: true
+
+- name: collect the log of an N3IWF that did not start
+  command: docker logs --tail 15 n3iwf
+  register: n3iwf_log
+  changed_when: false
+  failed_when: false
+  when:
+    - inventory_hostname in groups['n3iwf_nodes']
+    - (n3iwf_info.container.State.Health | default({})).Status | default('') != 'healthy'
+  become: true
+
+- name: fail if the N3IWF did not start
+  fail:
+    msg: |
+      The N3IWF did not come up. Check that n3iwf_ip, n2_ip and n3_ip in
+      n3iwf.servers are addresses of this host and that the AMF is reachable at
+      {{ core.amf.ip }}. Last lines of `docker logs n3iwf`:
+      {{ n3iwf_log.stdout | default('') }}
+      {{ n3iwf_log.stderr | default('') }}
+  when:
+    - inventory_hostname in groups['n3iwf_nodes']
+    - (n3iwf_info.container.State.Health | default({})).Status | default('') != 'healthy'

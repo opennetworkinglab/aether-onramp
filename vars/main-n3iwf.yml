@@ -34,7 +34,7 @@ core:
     mode: af_packet      # Options: af_packet or dpdk
     instances:
       default:
-        ue_ip_pool: "172.250.0.0/16"
+        ue_ip_pool: "192.168.100.0/24"
   amf:
     ip: "10.76.28.113"
 
@@ -46,10 +46,11 @@ n3iwf:
   servers:
     0:
       conf_file: deps/n3iwf/roles/n3iwf/templates/n3iwf-default.yaml
-      n3iwf_ip: "172.20.0.2"
-      n2_ip: "172.20.0.2"
-      n3_ip: "172.20.0.2"
-      nwu_ip: "192.168.200.1/24"
+      # Example addresses: replace them with addresses of the N3IWF node
+      n3iwf_ip: "172.20.0.2"            # IKE/IPsec endpoint the UEs connect to
+      n2_ip: "172.21.0.2"               # N2 (NGAP) towards the AMF
+      n3_ip: "172.21.0.2"               # N3 (GTP-U) towards the UPF
+      nwu_ip: "192.168.150.1/24"        # N3IWF address inside the IPsec tunnels, and their subnet
 
 amp:
   monitor_dashboard: "deps/amp/roles/monitor-load/templates/5g-monitoring"
