@@ -155,9 +155,11 @@
     privileged: true
     # The IKE service is the last one the N3IWF starts, after it has connected
     # to the AMF. Its socket, n3iwf_ip:500 as /proc/net/udp spells it, therefore
-    # says that startup completed.
+    # says that startup completed. The match is anchored to the local address:
+    # the container shares the host's network, where a UDP client of that
+    # endpoint has it as its remote address.
     healthcheck:
-      test: ["CMD", "grep", "-q", "{{ ike_socket }}", "/proc/net/udp"]
+      test: ["CMD", "grep", "-qE", "^ *[0-9]+: {{ ike_socket }} ", "/proc/net/udp"]
       interval: 5s
       timeout: 3s
       retries: 3
