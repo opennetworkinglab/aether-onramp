@@ -10,6 +10,11 @@ blueprints include:
    server as the Core. Equivalent to `main.yml` by default. Details documented
    [here](https://docs.aetherproject.org/onramp/start.html).
 
+* `main-tutorial.yml`: Configures the core just as in Quick Start, but
+   modified to fit in a small VM (4 CPUs, 6 GB of memory). Also configures
+   the core so calls to the AMF, AUSF, UDM, UDR, SMF and PCF use plain
+   HTTP (no TLS), so Wireshark can decode them.
+
 * `main-gnbsim.yml`: Configures the RAN emulator (gNBsim) to run in one or more
    servers, independent of the Core. Details documented
    [here](https://docs.aetherproject.org/onramp/gnbsim.html).

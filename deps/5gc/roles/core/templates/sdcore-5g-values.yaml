@@ -99,6 +99,10 @@ omec-control-plane:
         amfcfg.yaml:
           configuration:
             enableDBStore: true # Store AMF subscribers in the datastore
+{% if core.get('sbi_http') %}
+            sbi:
+              scheme: http   # plain HTTP for calls to the AMF
+{% endif %}
             networkFeatureSupport5GS: # 5gs Network Feature Support IE, refer to TS 24.501 sec. 9.11.3.5
               imsVoPS: 1 # IMS voice over PS session indicator (uinteger, range: 0~1)
             # security:
@@ -117,6 +121,10 @@ omec-control-plane:
         smfcfg.yaml:
           configuration:
             enableDBStore: true  # Store SMF subscribers in the datastore
+{% if core.get('sbi_http') %}
+            sbi:
+              scheme: http   # plain HTTP for calls to the SMF
+{% endif %}
 {% if core.ims is defined %}
             pcscfInfos:       # P-CSCF address given to the UEs of the IMS
               ipv4: {{ core.ims.pcscf_ip }}
@@ -135,6 +143,35 @@ omec-control-plane:
     #    pcfcfg.yaml:
     #      configuration:
 
+{% if core.get('sbi_http') %}
+    # Plain HTTP (no TLS) for calls to these functions, so Wireshark can
+    # decode them (along with the AMF and SMF above); the NRF and NSSF keep TLS
+    ausf:
+      cfgFiles:
+        ausfcfg.yaml:
+          configuration:
+            sbi:
+              scheme: http
+    udm:
+      cfgFiles:
+        udmcfg.yaml:
+          configuration:
+            sbi:
+              scheme: http
+    udr:
+      cfgFiles:
+        udrcfg.yaml:
+          configuration:
+            sbi:
+              scheme: http
+    pcf:
+      cfgFiles:
+        pcfcfg.yaml:
+          configuration:
+            sbi:
+              scheme: http
+
+{% endif %}
     # Application Function: the N5 consumer of the IMS. The P-CSCF of the IMS
     # blueprint (deps/ims) runs in this cluster and calls the AF through its
     # Service, http://af.aether-5gc.svc.cluster.local:7782/api/nf, so the AF
@@ -531,8 +568,18 @@ omec-user-plane:
           mode: {{ upf.mode }}
           hwcksum: true
           log_level: "info"
-          measure_upf: true
-          measure_flow: true
+          # Override core.upf.measure_upf/measure_flow/max_sessions/table_sizes to
+          # shrink the UPF's footprint on constrained servers; when unset both
+          # measurement modules stay on and the chart's table sizes apply.
+          # table_sizes takes the chart's upf.jsonc layout.
+          measure_upf: {{ core.upf.get('measure_upf', true) | lower }}
+          measure_flow: {{ core.upf.get('measure_flow', true) | lower }}
+{% if core.upf.get('max_sessions') is not none %}
+          max_sessions: {{ core.upf.max_sessions }}
+{% endif %}
+{% if core.upf.get('table_sizes') %}
+          table_sizes: {{ core.upf.table_sizes | to_json }}
+{% endif %}
           gtppsc: true                   # Extension header enabled in 5G.
           # DDP is INTEL NIC's specific feature (supported in E810 series)
           # which helps to improve UPF packet processing performance.
