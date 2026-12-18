@@ -37,6 +37,7 @@ core:
         ue_ip_pool: "192.168.100.0/24"
   amf:
     ip: "10.76.28.113"
+    # external_traffic_policy: Local  # Options: Cluster or Local
   ims:
     pcscf_ip: "10.76.28.113"   # address of the node that runs the P-CSCF and RTPengine
     ue_ip_pool_ims: "192.168.200.0/24"
