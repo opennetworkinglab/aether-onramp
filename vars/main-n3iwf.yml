@@ -51,6 +51,9 @@ n3iwf:
       n3iwf_ip: "172.20.0.2"            # IKE/IPsec endpoint the UEs connect to
       n2_ip: "172.21.0.2"               # N2 (NGAP) towards the AMF
       n3_ip: "172.21.0.2"               # N3 (GTP-U) towards the UPF
+      # Set only if N2 and N3 are separate networks: the Core's address on the N3
+      # network, used as next hop towards the UPF. If unset, core.amf.ip is used.
+      # upf_next_hop: "172.21.0.1"
       nwu_ip: "192.168.150.1/24"        # N3IWF address inside the IPsec tunnels, and their subnet
 
 amp:

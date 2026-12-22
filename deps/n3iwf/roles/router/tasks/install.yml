@@ -51,6 +51,9 @@
   when: inventory_hostname in groups['n3iwf_nodes']
   become: true
 
+# The next hop is the Core's address on the N3 network. It defaults to the AMF's
+# address, which is right when N2 and N3 share a network; `upf_next_hop` names it
+# where they do not, so that uplink GTP-U does not leave on N2.
 - name: configure static route for upf traffic on n3iwf node
   command:
     argv:
@@ -59,7 +62,10 @@
       - replace
       - "{{ upf_instances.default.access.subnet }}"
       - via
-      - "{{ core.amf.ip }}"
+      - "{{ upf_next_hop }}"
+  vars:
+    server_index: "{{ groups['n3iwf_nodes'].index(inventory_hostname) }}"
+    upf_next_hop: "{{ n3iwf.servers[server_index | int].upf_next_hop | default(core.amf.ip, true) }}"
   when: (inventory_hostname in groups['n3iwf_nodes']) and (inventory_hostname not in groups['master_nodes']) and upf_instances.default.access.host_gateway
   become: true
   ignore_errors: yes
