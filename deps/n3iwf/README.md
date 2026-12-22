@@ -20,6 +20,9 @@ with the 5G Core already running:
    - `n3iwf_ip`: address the UEs connect to (IKE and IPsec). The interface that
      holds it is the parent of the `ipsec` interfaces towards the UEs.
    - `n2_ip` and `n3_ip`: addresses for N2 (AMF) and N3 (UPF).
+   - `upf_next_hop` (optional): address of the Core node on the N3 network, used
+     as next hop towards the UPF. Defaults to `core.amf.ip`; set it when N2 and
+     N3 are separate networks, or uplink user traffic leaves on N2.
    - `nwu_ip`: address of the N3IWF inside the IPsec tunnels, in CIDR form. UEs
      get their inner address from this subnet. The N3IWF creates it, so it must
      not be in use elsewhere.

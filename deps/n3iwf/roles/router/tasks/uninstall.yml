@@ -15,7 +15,7 @@
     msg: "Mismatch in number of servers and n3iwf nodes: {{ n3iwf.servers|length }} vs {{ groups['n3iwf_nodes']|length }}"
   when: n3iwf.servers|length != groups['n3iwf_nodes']|length
 
-- name: check if static route exists for {{ upf_instances.default.access.subnet }} via {{ core.amf.ip }}
+- name: check if static route exists for {{ upf_instances.default.access.subnet }}
   command:
     argv:
       - ip
@@ -23,7 +23,10 @@
       - show
       - "{{ upf_instances.default.access.subnet }}"
       - via
-      - "{{ core.amf.ip }}"
+      - "{{ upf_next_hop }}"
+  vars:
+    server_index: "{{ groups['n3iwf_nodes'].index(inventory_hostname) }}"
+    upf_next_hop: "{{ n3iwf.servers[server_index | int].upf_next_hop | default(core.amf.ip, true) }}"
   register: route_check
   changed_when: false
   failed_when: false
@@ -33,7 +36,7 @@
     - upf_instances.default.access.host_gateway
   become: true
 
-- name: remove a static route on n3iwf host for {{ upf_instances.default.access.subnet }} via {{ core.amf.ip }}
+- name: remove a static route on n3iwf host for {{ upf_instances.default.access.subnet }}
   command:
     argv:
       - ip
@@ -41,7 +44,10 @@
       - del
       - "{{ upf_instances.default.access.subnet }}"
       - via
-      - "{{ core.amf.ip }}"
+      - "{{ upf_next_hop }}"
+  vars:
+    server_index: "{{ groups['n3iwf_nodes'].index(inventory_hostname) }}"
+    upf_next_hop: "{{ n3iwf.servers[server_index | int].upf_next_hop | default(core.amf.ip, true) }}"
   when:
     - (inventory_hostname in groups['n3iwf_nodes'])
     - (inventory_hostname not in groups['master_nodes'])
