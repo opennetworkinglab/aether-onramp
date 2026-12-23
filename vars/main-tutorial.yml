@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2019-present Open Networking Foundation
+# SPDX-FileCopyrightText: 2026 Larry L. Peterson & Bruce S. Davie
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# OnRamp's vars/main-quickstart.yml, modified for the Cloud Native 5G
+# Core tutorial (search for "Tutorial:"): it fits in a small VM (4 CPUs,
+# 6 GB of memory), and some of the core's functions use plain HTTP.
+
+proxy:
+  enabled: false
+  http_proxy: ""
+  https_proxy: ""
+  no_proxy: "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,10.42.0.0/16,10.43.0.0/16,.svc,.svc.cluster.local,.cluster.local"
+
+airgapped:
+  enabled: false
+  allow_purge: false
+
+k8s:
+  rke2:
+    version: v1.36.4+rke2r1
+    config:
+      token: aether-k8s-rke2
+      port: 9345
+      params_file:
+        master: "deps/k8s/roles/rke2/templates/master-config.yaml"
+        worker: "deps/k8s/roles/rke2/templates/worker-config.yaml"
+
+  helm:
+    version: v3.20.0
+
+core:
+  values_file: "deps/5gc/roles/core/templates/sdcore-5g-values.yaml"
+  # Tutorial: plain HTTP, not TLS, for calls to the AMF, AUSF, UDM, UDR,
+  # SMF and PCF, so Wireshark can decode them
+  sbi_http: true
+  networks:
+    access:
+      ran_subnet: "172.20.0.0/16"   # gNB network; "" derives it from the access interface
+  helm:
+    local_charts: false      # set chart_ref to local path name if true
+    chart_ref: oci://ghcr.io/omec-project/sd-core
+    chart_version: 6.1.8
+  upf:
+    mode: af_packet      # Options: af_packet or dpdk
+    # Tutorial: small tables and no measurement modules, to fit in a
+    # small VM (the chart's defaults hold up to 50,000 sessions)
+    max_sessions: 1000
+    table_sizes:
+      pdrLookup: 1024
+      flowMeasure: 1024
+      appQERLookup: 1024
+      sessionQERLookup: 1024
+      farLookup: 1024
+    measure_upf: false
+    measure_flow: false
+    instances:
+      default:
+        ue_ip_pool: "192.168.100.0/24"
+  # Tutorial: one MongoDB member (no replicas or arbiter), with small
+  # resource requests, to fit in a small VM
+  mongodb:
+    members: 1
+    arbiters: 0
+    resources:
+      mongod: {requests: {cpu: 250m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+      agent: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+  amf:
+    ip: "10.76.28.113"
+
+gnbsim:
+  docker:
+    container:
+      image: ghcr.io/omec-project/5gc-gnbsim:rel-2.3.3
+      prefix: gnbsim
+      count: 1
+    network:
+      macvlan:
+        name: gnbnet
+
+  router:
+    data_iface: ens18
+    macvlan:
+      subnet_prefix: "172.20"
+
+  servers:
+    0:
+      - "deps/gnbsim/config/gnbsim-default.yaml"
+
+amp:
+  monitor_dashboard: "deps/amp/roles/monitor-load/templates/5g-monitoring"
+
+  monitor:
+    helm:
+      chart_ref: rancher/rancher-monitoring
+      chart_version: 110.0.1+up80.9.1-rancher.19
+
+  monitor_crd:
+    helm:
+      chart_ref: rancher/rancher-monitoring-crd
+      chart_version: 110.0.1+up80.9.1-rancher.19
