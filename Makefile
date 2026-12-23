@@ -85,6 +85,11 @@ aether-remove-upfs: 5gc-upf-uninstall
 aether-ueransim-run: ueransim-run
 aether-ueransim-stop: ueransim-stop
 
+#### Targets for development
+5g-test: 5gc-core-reset gnbsim-reset aether-gnbsim-run
+5g-core-test: 5gc-core-reset aether-gnbsim-run
+5g-gnbsim-test: gnbsim-reset aether-gnbsim-run
+
 # Rules:
 #	amp-install: amp-monitor-install amp-monitor-load
 #	amp-uninstall: amp-monitor-uninstall
