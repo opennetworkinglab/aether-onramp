@@ -1,0 +1,41 @@
+---
+
+# The gateway of the UPF's core network is the far side of the user plane:
+# reaching it takes the UE -> N3IWF -> UPF path in both directions, without
+# depending on internet access.
+- name: resolve UPF networking
+  import_role:
+    name: preflight
+    tasks_from: upf_networks.yml
+  vars:
+    upf_networks_strict: false
+
+- name: ping {{ n3iwue.ping_target | default('the gateway of the UPF', true) }} from the UE
+  command:
+    argv:
+      - docker
+      - exec
+      - n3iwue
+      - ip
+      - vrf
+      - exec
+      - vrf-pdu-1
+      - ping
+      - -c
+      - "5"
+      - "{{ n3iwue.ping_target | default(upf_instances.default.core.gateway, true) }}"
+  register: n3iwue_ping
+  changed_when: false
+  failed_when: false
+  become: true
+
+- name: show the result of the ping
+  debug:
+    var: n3iwue_ping.stdout_lines
+
+- name: fail if the UE has no user plane connectivity
+  fail:
+    msg: |
+      The UE could not reach {{ n3iwue.ping_target | default(upf_instances.default.core.gateway, true) }} through the N3IWF and the UPF.
+      {{ n3iwue_ping.stderr }}
+  when: n3iwue_ping.rc != 0

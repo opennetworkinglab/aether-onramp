@@ -16,6 +16,15 @@ n3iwf:
       n3iwf_ip: "172.20.0.2"
       nwu_ip: "192.168.150.1/24"
 
+n3iwue:
+  docker:
+    image: aetherproject/n3iwue:rel-1.2.1
+  servers:
+    0:
+      conf_file: roles/n3iwue/templates/n3iwue-default.yaml
+      ue_ip: "172.20.0.3"
+      imsi: "001010100007500"
+
 core:
   amf:
     ip: "172.16.248.6"

@@ -1,0 +1,17 @@
+---
+
+- name: start n3iwue
+  import_tasks: roles/n3iwue/tasks/start.yml
+  tags: start
+
+- name: test n3iwue
+  import_tasks: roles/n3iwue/tasks/test.yml
+  tags: test
+
+- name: stop n3iwue
+  import_tasks: roles/n3iwue/tasks/stop.yml
+  tags: [stop, uninstall]
+
+- name: uninstall n3iwue
+  import_tasks: roles/n3iwue/tasks/uninstall.yml
+  tags: uninstall

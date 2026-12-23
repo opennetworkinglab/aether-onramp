@@ -56,6 +56,19 @@ n3iwf:
       # upf_next_hop: "172.21.0.1"
       nwu_ip: "192.168.150.1/24"        # N3IWF address inside the IPsec tunnels, and their subnet
 
+# A UE to test the N3IWF, on a node of its own (n3iwue_nodes). It takes the
+# addresses of the N3IWF from the section above.
+n3iwue:
+  docker:
+    image: aetherproject/n3iwue:rel-1.2.1
+  servers:
+    0:
+      conf_file: deps/n3iwf/roles/n3iwue/templates/n3iwue-default.yaml
+      # Address of the UE node for IKE/IPsec. If unset, the one its route to
+      # n3iwf_ip uses.
+      # ue_ip: "172.20.0.3"
+      imsi: "001010100007500"          # subscriber in the values_file of the Core
+
 amp:
   monitor_dashboard: "deps/amp/roles/monitor-load/templates/5g-monitoring"
 

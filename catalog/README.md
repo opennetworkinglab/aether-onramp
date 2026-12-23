@@ -117,4 +117,5 @@ The current catalog covers:
 - `srsran`
 - `ocudu`
 - `n3iwf`
+- `n3iwue`
 - `cluster`

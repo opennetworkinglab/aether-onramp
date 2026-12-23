@@ -1,7 +1,7 @@
 ---
 
 - name: provision docker
-  hosts: n3iwf_nodes
+  hosts: "{{ docker_group | default('n3iwf_nodes') }}"
   gather_facts: true
 
   vars_files:

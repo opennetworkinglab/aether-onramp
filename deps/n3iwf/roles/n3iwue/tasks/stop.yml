@@ -1,0 +1,16 @@
+---
+
+# On SIGTERM the UE deregisters from the Core and removes its interfaces and
+# IPsec state, which takes a few seconds.
+- name: delete 'n3iwue' container
+  community.docker.docker_container:
+    name: "n3iwue"
+    state: absent
+    stop_timeout: 15
+  become: true
+
+- name: remove the rendered n3iwue config
+  file:
+    path: /var/lib/n3iwue
+    state: absent
+  become: true

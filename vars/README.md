@@ -61,7 +61,8 @@ blueprints include:
   emulated or simulated UE workload via the bundled srsRAN UE container.
   [here](https://docs.aetherproject.org/onramp/blueprints.html#ocudu).
 
-* `main-n3iwf.yml`: Configures the SD-Core with a N3IWF entity for non-3GPP access.
+* `main-n3iwf.yml`: Configures the SD-Core with a N3IWF entity for non-3GPP access,
+  and with a UE (N3IWUE) to test it.
   Details documented
   [here](https://docs.aetherproject.org/onramp/n3iwf.html).
 
