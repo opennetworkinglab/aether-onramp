@@ -29,7 +29,7 @@ core:
   helm:
     local_charts: false      # set chart_ref to local path name if true
     chart_ref: oci://ghcr.io/omec-project/sd-core
-    chart_version: 6.2.0
+    chart_version: 6.2.1
   upf:
     mode: af_packet      # Options: af_packet or dpdk
     instances:
@@ -51,7 +51,7 @@ ims:
   helm:
     local_charts: false      # set chart_ref to local path name if true
     chart_ref: oci://ghcr.io/opennetworkinglab/ims
-    chart_version: 0.0.6
+    chart_version: 0.0.7
   # The IMS domain takes the PLMN of the core (the network slices of
   # sdcore-5g-values.yaml); set ims.mcc and ims.mnc only to choose among several.
   # On Ubuntu 26.04 or later the IMS containers run unconfined by AppArmor
