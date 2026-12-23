@@ -59,6 +59,9 @@ schema:
           n3_ip:
             type: string
             description: N3 interface IP address
+          upf_next_hop:
+            type: string
+            description: Core node address on the N3 network, next hop towards the UPF (defaults to core.amf.ip)
           nwu_ip:
             type: string
             description: NWu interface address in CIDR notation (used as ipSecAddress)
