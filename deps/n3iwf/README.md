@@ -60,6 +60,42 @@ A UE that authenticates the N3IWF has to trust `n3iwf.crt`. The certificate is
 valid for 365 days. `make n3iwf-start` keeps it while it is valid, and issues a new
 one when it has expired or `fqdn` changed; UEs then need the new one.
 
+## Test it with a UE (N3IWUE)
+The blueprint also deploys a UE, the
+[free5GC N3IWUE](https://github.com/free5gc/n3iwue), that connects to the N3IWF,
+registers with the Core and establishes a PDU session. It needs a node of its own
+that reaches `n3iwf_ip` without NAT in between.
+
+1. List the UE node under `[n3iwue_nodes]` in `hosts.ini`.
+2. Set `n3iwue.servers` in `vars/main.yml`, one entry per node:
+   - `ue_ip` (optional): address of the UE node that it uses for IKE and IPsec, not
+     the address of the PDU session. Defaults to the source address of the node's
+     route to `n3iwf_ip`; set it to use another one.
+   - `imsi`: a subscriber of the Core, different for each UE. The MNC has to have
+     two digits.
+   - `conf_file`: N3IWUE config template, with the key, OPc, DNN and slice. The
+     default matches the default subscribers of the Core.
+   - `n3iwf_index` (optional): entry of `n3iwf.servers` to connect to; default `0`.
+3. Run `make n3iwue-install`. It waits until the UE has a PDU session, prints its
+   address, and fails with the end of the UE's log if it does not get one.
+4. Run `make n3iwue-test` to ping the gateway of the UPF from the UE, or the
+   address in `n3iwue.ping_target`, if set.
+
+The PDU session is in VRF `vrf-pdu-1` of the UE node. To send other traffic through
+the N3IWF, run it in that VRF, for example
+`docker exec n3iwue ip vrf exec vrf-pdu-1 ping 8.8.8.8`; the image also has `iperf3`.
+
+The UE does not notice when the N3IWF is restarted. Run `make n3iwue-start`
+afterwards to attach it again.
+
+`make n3iwue-start` restarts the UE with a changed config, `make n3iwue-stop`
+deregisters and stops it, and `make n3iwue-uninstall` also removes the image.
+
+The image is built from `Dockerfile-n3iwue` in the
+[docker-components](https://github.com/opennetworkinglab/docker-components)
+repository. An image already present on the UE node under the name in
+`n3iwue.docker.image` is used as is, so a locally built one needs no registry.
+
 ### Uninstall
 To uninstall/remove N3IWF, run `make n3iwf-uninstall`.
 

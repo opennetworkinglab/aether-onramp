@@ -1,0 +1,54 @@
+info:
+  version: 1.0.1
+  description: N3IWUE initial local configuration
+
+configuration:
+  N3IWFInformation:
+    IPSecIfaceAddr: "{{ n3iwf_ip }}"
+    IPsecInnerAddr: "{{ n3iwf_inner_ip }}"
+  N3UEInformation:
+    # The IMSI is split for a PLMN with a two-digit MNC, the only kind N3IWUE
+    # encodes correctly.
+    IMSI:
+      PLMNID:
+        MCC: "{{ imsi[:3] }}"
+        MNC: "{{ imsi[3:5] }}"
+      MSIN: "{{ imsi[5:] }}"
+    AMFID: cafe00
+    IPSecIfaceName: "{{ ue_iface }}"
+    IPSecIfaceAddr: "{{ ue_ip }}"
+    DnIPAddr: ""
+    XfrmiId: 1
+    XfrmiName: n3ue-ipsec
+    GreIfaceName: n3ue
+    # Both SPIs are replaced by random ones when the container starts
+    IkeSaSPI: 0x000000000006f708
+    IPSecSA3gppControlPlaneSPI: 0x00000002
+    SmPolicy:
+      - DNN: internet
+        SNSSAI:
+          SST: "1"
+          SD: "010203"
+    DpdInterval: 60s
+    IkeRetransmit:
+      enable: true
+      base: 1
+      expireTime: 2s
+      maxRetryTimes: 3
+    AutoReRegistration: false
+    # K and OPC as in the `subscribers` of the Core's values file. The SQN is the
+    # last one the UE accepted, so it has to be below, but near, that of the Core
+    # (`sequenceNumber`); the UE updates it. OP is not used when OPC is set, and
+    # RAND never, but both have to be present.
+    Security:
+      K: "5122250214c33e723a5dd523fc145fc0"
+      RAND: "00000000000000000000000000000000"
+      SQN: "16f3b3f70000"
+      AMF: "8000"
+      OP: "00000000000000000000000000000000"
+      OPC: "981d464c7c52eb6e5036234984ad0bcf"
+
+logger:
+  N3UE:
+    debugLevel: info
+    ReportCaller: false

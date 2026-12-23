@@ -1,0 +1,183 @@
+---
+
+- name: check if servers and config server length are equal
+  fail:
+    msg: "Mismatch in number of servers and n3iwue nodes: {{ n3iwue.servers|length }} vs {{ groups['n3iwue_nodes']|length }}"
+  when: n3iwue.servers|length != groups['n3iwue_nodes']|length
+
+# Both ends of the IPsec tunnels would be in the same network namespace, where
+# the kernel delivers the packets locally instead of through the tunnels.
+- name: check that the UE does not share a node with the N3IWF
+  fail:
+    msg: "{{ inventory_hostname }} is in both [n3iwf_nodes] and [n3iwue_nodes]; the N3IWUE needs a node of its own."
+  when: inventory_hostname in groups['n3iwf_nodes'] | default([])
+
+- name: select the settings of this UE
+  set_fact:
+    n3iwue_server: "{{ n3iwue.servers[server_index | int] }}"
+    n3iwue_n3iwf: "{{ n3iwf.servers[n3iwue.servers[server_index | int].n3iwf_index | default(0) | int] }}"
+  vars:
+    server_index: "{{ groups['n3iwue_nodes'].index(inventory_hostname) }}"
+
+- name: check the IMSI
+  assert:
+    that: n3iwue_server.imsi | string is match('^[0-9]{15}$')
+    fail_msg: "n3iwue.servers: imsi has to be a quoted string of 15 digits, got '{{ n3iwue_server.imsi | default('') }}'"
+
+# Without `ue_ip`, the UE uses the address this node sends from towards the N3IWF.
+- name: find the route to the N3IWF
+  command:
+    argv: [ip, -4, route, get, "{{ n3iwue_n3iwf.n3iwf_ip }}"]
+  register: n3iwue_n3iwf_route
+  changed_when: false
+  failed_when: false
+  when: not n3iwue_server.ue_ip | default('', true)
+
+- name: select the address of the UE node
+  set_fact:
+    n3iwue_ue_ip: "{{ n3iwue_server.ue_ip | default('', true) or (n3iwue_n3iwf_route.stdout | default('') | regex_search('src ([0-9.]+)', '\\1') or ['']) | first }}"
+
+- name: check that the address of the UE node is known
+  fail:
+    msg: |
+      {{ inventory_hostname }} has no route to the N3IWF at {{ n3iwue_n3iwf.n3iwf_ip }}. Add one, or set ue_ip in n3iwue.servers.
+      {{ n3iwue_n3iwf_route.stderr | default('') }}
+  when: not n3iwue_ue_ip
+
+- name: find the interface that holds {{ n3iwue_ue_ip }}
+  command:
+    argv: [ip, -o, -4, addr, show, to, "{{ n3iwue_ue_ip }}/32"]
+  register: n3iwue_addr
+  changed_when: false
+
+- name: check that ue_ip is an address of this node
+  fail:
+    msg: "ue_ip {{ n3iwue_ue_ip }} (n3iwue.servers) is not configured on {{ inventory_hostname }}."
+  when: n3iwue_addr.stdout | trim == ''
+
+# The container can not load modules itself. On Ubuntu cloud images `vrf` is in
+# the package linux-modules-extra-<kernel>.
+- name: load the kernel modules of the UE's tunnels
+  command: modprobe -a xfrm_interface ip_gre vrf
+  changed_when: false
+  become: true
+
+- name: ensure {{ n3iwue.docker.image }} image is present
+  # `source: local` reuses the image staged into Docker by the
+  # bundle's dockerimages step. Online installs still pull, unless the
+  # image is present, for example because it was built on the node.
+  community.docker.docker_image:
+    name: "{{ n3iwue.docker.image }}"
+    source: "{{ 'local' if airgapped.enabled | default(false) | bool else 'pull' }}"
+  become: true
+
+# Stopped before its config is replaced: the UE writes to that file, and
+# deregisters from the Core when it stops.
+- name: remove a previous 'n3iwue' container
+  community.docker.docker_container:
+    name: "n3iwue"
+    state: absent
+    stop_timeout: 15
+  become: true
+
+- name: create N3IWUE runtime directories
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/n3iwue, mode: '0755' }
+    - { path: /var/lib/n3iwue/conf, mode: '0700' }
+  become: true
+
+- name: render n3iwue config to /var/lib/n3iwue/conf/n3ue.yaml
+  template:
+    src: "{{ ROOT_DIR }}/{{ n3iwue_server.conf_file }}"
+    dest: /var/lib/n3iwue/conf/n3ue.yaml
+    owner: root
+    group: root
+    mode: '0600'
+  vars:
+    imsi: "{{ n3iwue_server.imsi | string }}"
+    ue_ip: "{{ n3iwue_ue_ip }}"
+    ue_iface: "{{ (n3iwue_addr.stdout_lines[0] | split)[1] }}"
+    n3iwf_ip: "{{ n3iwue_n3iwf.n3iwf_ip }}"
+    n3iwf_inner_ip: "{{ n3iwue_n3iwf.nwu_ip | split('/') | first }}"
+  become: true
+
+- name: create {{ n3iwue.docker.image }} container
+  community.docker.docker_container:
+    name: "n3iwue"
+    image: "{{ n3iwue.docker.image }}"
+    # Not configurable: behind the NAT of a Docker network the UE would need
+    # NAT traversal, which the N3IWF does not detect for it.
+    network_mode: host
+    volumes:
+      # Writable: the UE keeps the sequence number (SQN) of its USIM in it
+      - /var/lib/n3iwue/conf:/opt/n3iwue/config
+    # Creates interfaces and IPsec state; `ip vrf exec` needs BPF and cgroups
+    privileged: true
+    # The default route into the tunnel of the PDU session is the last thing the
+    # UE sets up. The addresses do not tell: `ip addr show vrf` also lists those
+    # of interfaces outside the VRF.
+    healthcheck:
+      test: ["CMD-SHELL", "ip -4 route show vrf vrf-pdu-1 default | grep -q dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    # Attaches the UE again after a reboot or a crash, when an attempt did not
+    # lead to a PDU session within 20 seconds, and when the N3IWF stopped
+    # answering, as the container exits in those cases. It does not notice an N3IWF that was
+    # restarted; that takes another `make n3iwue-start`.
+    restart_policy: unless-stopped
+    stop_timeout: 15
+    state: started
+    detach: true
+  become: true
+
+- name: wait for the UE to register and establish its PDU session
+  community.docker.docker_container_info:
+    name: "n3iwue"
+  register: n3iwue_info
+  until: (n3iwue_info.container.State.Health | default({})).Status | default('') == 'healthy'
+  retries: 18
+  delay: 5
+  failed_when: false
+  become: true
+
+- name: collect the log of a UE that did not attach
+  command: docker logs --tail 30 n3iwue
+  register: n3iwue_log
+  changed_when: false
+  failed_when: false
+  when: (n3iwue_info.container.State.Health | default({})).Status | default('') != 'healthy'
+  become: true
+
+- name: fail if the UE did not attach
+  fail:
+    msg: |
+      The UE did not get a PDU session. Check that the N3IWF runs and is reachable
+      at {{ n3iwue_n3iwf.n3iwf_ip }}, and that the Core knows IMSI {{ n3iwue_server.imsi }}
+      with the key, OPc, DNN and slice in {{ n3iwue_server.conf_file }}.
+      Last lines of `docker logs n3iwue`:
+      {{ n3iwue_log.stdout | default('') }}
+      {{ n3iwue_log.stderr | default('') }}
+  when: (n3iwue_info.container.State.Health | default({})).Status | default('') != 'healthy'
+
+- name: find the tunnel of the PDU session
+  command: ip -4 route show vrf vrf-pdu-1 default
+  register: n3iwue_route
+  changed_when: false
+
+- name: get the address of the PDU session
+  command:
+    argv: [ip, -o, -4, addr, show, dev, "{{ n3iwue_route.stdout | regex_search('dev ([^ ]+)', '\\1') | first }}"]
+  register: n3iwue_pdu
+  changed_when: false
+
+- name: show the address of the PDU session
+  debug:
+    msg: "UE {{ n3iwue_server.imsi }} has a PDU session with address {{ (n3iwue_pdu.stdout | split)[3] | split('/') | first }}"

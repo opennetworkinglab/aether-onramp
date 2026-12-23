@@ -1,0 +1,77 @@
+apiVersion: onramp.aetherproject.org/v1
+kind: Component
+name: n3iwue
+description: Non-3GPP UE (free5GC N3IWUE) to test the N3IWF
+repo_url: https://github.com/opennetworkinglab/aether-onramp
+docs_url: https://docs.aetherproject.org/onramp/n3iwf.html
+status: active
+ui_visible: true
+group: simulator
+vars_key: n3iwue
+blueprint_file: main-n3iwf.yml
+install_tier: 4
+actions:
+  - name: install
+    description: Deploy N3IWUE and attach it to the Core through the N3IWF
+    target: aether-n3iwue-install
+    lifecycle: install
+  - name: uninstall
+    description: Remove N3IWUE
+    target: aether-n3iwue-uninstall
+    lifecycle: uninstall
+  - name: start
+    description: Start N3IWUE, or restart it with a changed configuration
+    target: aether-n3iwue-start
+    lifecycle: start
+  - name: stop
+    description: Deregister and stop N3IWUE
+    target: aether-n3iwue-stop
+    lifecycle: stop
+  - name: test
+    description: Ping through the N3IWF and the UPF from the UE
+    target: aether-n3iwue-test
+dependencies:
+  requires: [n3iwf]
+  required_by: []
+probe:
+  type: docker_container
+  container: n3iwue
+schema:
+  type: object
+  properties:
+    docker:
+      type: object
+      description: Docker container settings for N3IWUE
+      properties:
+        image:
+          type: string
+          description: N3IWUE container image
+    ping_target:
+      type: string
+      description: Address the test pings from the UE (defaults to the gateway of the UPF's core network)
+    servers:
+      type: object
+      description: Per-server N3IWUE deployment config
+      additionalProperties:
+        type: object
+        properties:
+          conf_file:
+            type: string
+            description: Path to the N3IWUE config file (key, OPc, DNN and slice)
+          ue_ip:
+            type: string
+            description: Address of the UE node for IKE/IPsec (defaults to the source address of its route to n3iwf_ip)
+          imsi:
+            type: string
+            description: IMSI of the UE, a subscriber of the Core (15 digits, two-digit MNC)
+          n3iwf_index:
+            type: integer
+            description: Entry of n3iwf.servers the UE connects to (defaults to 0)
+
+defaults:
+  docker:
+    image: aetherproject/n3iwue:rel-1.2.1
+  servers:
+    "0":
+      conf_file: deps/n3iwf/roles/n3iwue/templates/n3iwue-default.yaml
+      imsi: "001010100007500"

@@ -21,7 +21,7 @@ actions:
     lifecycle: uninstall
 dependencies:
   requires: [5gc]
-  required_by: []
+  required_by: [n3iwue]
 probe:
   type: docker_container
   container: n3iwf

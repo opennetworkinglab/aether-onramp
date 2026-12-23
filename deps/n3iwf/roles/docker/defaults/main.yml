@@ -1,0 +1,2 @@
+# Inventory group to install Docker on: n3iwf_nodes or n3iwue_nodes
+docker_group: n3iwf_nodes

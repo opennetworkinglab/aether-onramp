@@ -1,0 +1,6 @@
+n3iwue:
+  docker:
+    image: aetherproject/n3iwue:rel-1.2.1
+  servers:
+    0:
+      conf_file: roles/n3iwue/templates/n3iwue-default.yaml

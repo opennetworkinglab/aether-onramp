@@ -59,6 +59,11 @@ aether-oscric-ric-install: oscric-ric-install
 aether-oscric-ric-uninstall: oscric-ric-uninstall
 aether-n3iwf-install: n3iwf-install
 aether-n3iwf-uninstall: n3iwf-uninstall
+aether-n3iwue-install: n3iwue-install
+aether-n3iwue-uninstall: n3iwue-uninstall
+aether-n3iwue-start: n3iwue-start
+aether-n3iwue-stop: n3iwue-stop
+aether-n3iwue-test: n3iwue-test
 aether-ims-install: ims-install
 aether-ims-uninstall: ims-uninstall
 
