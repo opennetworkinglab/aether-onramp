@@ -1,4 +1,4 @@
-# Copyright (C)) 2026 Intel Corporation
+# Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 """The N3IWUE's default config has to match what the blueprint deploys.
 
@@ -67,6 +67,14 @@ def test_slice_is_that_of_the_core_and_of_the_n3iwf():
     assert ue["SD"] == core_value("sd")
     n3iwf = read(blueprint()["n3iwf"]["servers"][0]["conf_file"])
     assert re.search(r"\bsd: %s\b" % ue["SD"], n3iwf)
+
+
+def test_address_of_the_ue_is_not_set_underneath_the_blueprint():
+    """The blueprint is merged over these files, so an address in them would stay
+    in effect when the blueprint leaves `ue_ip` out to have it detected."""
+    for path in ("deps/n3iwf/vars/main.yml", "deps/n3iwf/roles/n3iwue/defaults/main.yml"):
+        for server in yaml.safe_load(read(path))["n3iwue"]["servers"].values():
+            assert "ue_ip" not in server, path
 
 
 def test_healthcheck_looks_at_the_route_of_the_session():

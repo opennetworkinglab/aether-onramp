@@ -22,7 +22,8 @@ n3iwue:
   servers:
     0:
       conf_file: roles/n3iwue/templates/n3iwue-default.yaml
-      ue_ip: "172.20.0.3"
+      # ue_ip is left out: the blueprint is merged over this file, so an address
+      # set here would keep the UE from using the one of its route to n3iwf_ip.
       imsi: "001010100007500"
 
 core:
