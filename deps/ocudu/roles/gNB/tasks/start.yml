@@ -156,7 +156,7 @@
 
 - name: render gNB config to /var/lib/ocudu/conf/gnb_config.yaml
   template:
-    src: "{{ ocudu.servers[server_index | int].gnb_conf }}"
+    src: "{{ ROOT_DIR }}/{{ ocudu.servers[server_index | int].gnb_conf }}"
     dest: /var/lib/ocudu/conf/gnb_config.yaml
     owner: root
     group: root

@@ -59,7 +59,7 @@
 
 - name: render UE config to /var/lib/ocudu/conf/ue_zmq.conf
   template:
-    src: "{{ ocudu.servers[server_index | int].ue_conf }}"
+    src: "{{ ROOT_DIR }}/{{ ocudu.servers[server_index | int].ue_conf }}"
     dest: /var/lib/ocudu/conf/ue_zmq.conf
     owner: root
     group: root

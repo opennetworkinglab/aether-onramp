@@ -50,8 +50,8 @@ ocudu:
   servers:
     0:
       gnb_ip: "10.76.28.115"             # Host interface used for the gNB
-      gnb_conf: gnb_zmq.yaml             # deps/ocudu/roles/gNB/templates/; use gnb_dpdk_benetel.yaml for DPDK+OFH
-      ue_conf: ue_zmq.conf               # deps/ocudu/roles/uEsimulator/templates/
+      gnb_conf: deps/ocudu/roles/gNB/templates/gnb_zmq.yaml  # use gnb_dpdk_benetel.yaml in the same directory for DPDK+OFH
+      ue_conf: deps/ocudu/roles/uEsimulator/templates/ue_zmq.conf
       dpdk:
         enabled: false                   # set true to enable DPDK fronthaul (Benetel O-RU) on this OCUDU node
         hugepages: 2                     # number of 1 GB hugepages to pre-allocate on this host

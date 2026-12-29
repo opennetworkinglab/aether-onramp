@@ -152,8 +152,8 @@ defaults:
   simulation: true
   servers:
     "0":
-      gnb_conf: gnb_zmq.yaml
-      ue_conf: ue_zmq.conf
+      gnb_conf: deps/ocudu/roles/gNB/templates/gnb_zmq.yaml
+      ue_conf: deps/ocudu/roles/uEsimulator/templates/ue_zmq.conf
       dpdk:
         enabled: false
         hugepages: 2
