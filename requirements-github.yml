@@ -1,0 +1,10 @@
+---
+# Fallback for requirements.yml, used by CI when Ansible Galaxy is unavailable.
+# Keep the versions in sync with requirements.yml.
+collections:
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
+    version: 5.2.0
+  - name: https://github.com/ansible-collections/ansible.utils.git
+    type: git
+    version: v2.12.0

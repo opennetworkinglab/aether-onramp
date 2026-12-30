@@ -1,4 +1,5 @@
 ---
+# Keep the versions in sync with requirements-github.yml.
 collections:
   - name: community.docker
     version: 5.2.0
