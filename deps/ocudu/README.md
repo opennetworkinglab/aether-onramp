@@ -68,8 +68,8 @@ ocudu:
    servers:
       0:
          gnb_ip: "10.76.28.115"
-         gnb_conf: gnb_zmq.yaml
-         ue_conf: ue_zmq.conf
+         gnb_conf: roles/gNB/templates/gnb_zmq.yaml
+         ue_conf: roles/uEsimulator/templates/ue_zmq.conf
          dpdk:
             enabled: false
             hugepages: 2
@@ -96,8 +96,8 @@ Key variables:
 - `ocudu.docker.network.name`: Docker network used by the containers. The checked-in defaults use `host`.
 - `ocudu.simulation`: must be `true` to run the UE simulator
 - `ocudu.servers[n].gnb_ip`: bind address used by the gNB for NGAP traffic
-- `ocudu.servers[n].gnb_conf`: gNB template name or path resolvable by Ansible's template lookup for that OCUDU node. The checked-in default uses the role's `templates/` directory.
-- `ocudu.servers[n].ue_conf`: UE simulator template name or path resolvable by Ansible's template lookup for that OCUDU node. The checked-in default uses the role's `templates/` directory.
+- `ocudu.servers[n].gnb_conf`: path of the gNB config template, relative to `ROOT_DIR`: `deps/ocudu/roles/gNB/templates/gnb_zmq.yaml` when run from OnRamp, or `roles/gNB/templates/gnb_zmq.yaml` when this directory is used standalone.
+- `ocudu.servers[n].ue_conf`: path of the UE simulator config template, relative to `ROOT_DIR`: `deps/ocudu/roles/uEsimulator/templates/ue_zmq.conf` when run from OnRamp, or `roles/uEsimulator/templates/ue_zmq.conf` when this directory is used standalone.
 - `ocudu.servers[n].dpdk.enabled`: enables the DPDK prerequisite playbook for that OCUDU node
 - `ocudu.servers[n].dpdk.hugepages`: number of 1 GB hugepages allocated on that host before starting a DPDK gNB
 - `ocudu.servers[n].dpdk.pf_iface`: fronthaul PF interface used to create VF 0 for that OCUDU node
@@ -258,6 +258,7 @@ make ocudu-uesim-start \
 Relevant environment variables:
 
 - `HOSTS_INI_FILE`: inventory file passed to `ansible-playbook`
+- `ROOT_DIR`: base directory that `gnb_conf` and `ue_conf` are relative to; defaults to the current directory
 - `OCUDU_ROOT_DIR`: location of this repository when called from another workspace
 - `EXTRA_VARS`: raw extra vars string forwarded to Ansible
 

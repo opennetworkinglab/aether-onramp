@@ -17,9 +17,9 @@ oai:
   simulation: true
   servers:
     0:
-      gnb_conf: gnb.sa.band78.fr1.106PRB.usrpb210.conf
+      gnb_conf: roles/gNb/templates/gnb.sa.band78.fr1.106PRB.usrpb210.conf
       gnb_ip: "172.20.0.2"
-      ue_conf: ue.conf
+      ue_conf: roles/uEsimulator/templates/ue.conf
 
 core:
   amf:
